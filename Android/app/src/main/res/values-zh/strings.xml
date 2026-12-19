@@ -394,7 +394,9 @@
     <string name="gpu_acceleration">GPU 加速</string>
     <string name="device_acceleration">NPU 加速</string>
     <string name="local_api">本地 API</string>
-    <string name="local_api_description">通过 127.0.0.1 上的 HTTP 接口使用当前音色。</string>
+    <string name="local_api_description">通过 HTTP 接口使用当前音色。</string>
+    <string name="local_api_allow_lan">允许局域网访问</string>
+    <string name="local_api_allow_lan_help">开启后，同一局域网内的设备可通过本机 IP 和端口访问接口（例如 http://192.168.1.10:16580/v1）。接口没有密码，同一网络中的设备都可调用；关闭时仅本机 127.0.0.1 可访问。</string>
     <string name="port">端口</string>
     <string name="save_port">保存端口</string>
     <string name="api_busy_policy">忙时请求处理</string>

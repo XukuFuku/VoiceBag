@@ -939,7 +939,7 @@ class VoiceBoxBackendService : Service() {
         // Listening on a socket is idle work. Generation and warmup acquire
         // their own bounded wake lock in withActiveGenerationResources.
         if (settingsRepository.apiEnabled) {
-            localHttpApiServer.start(settingsRepository.apiPort)
+            localHttpApiServer.start(settingsRepository.apiPort, settingsRepository.apiAllowLan)
         } else {
             localHttpApiServer.stop()
         }

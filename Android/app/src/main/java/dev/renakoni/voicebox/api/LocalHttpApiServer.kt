@@ -58,14 +58,16 @@ class LocalHttpApiServer(
     private val inferenceQueue = ReentrantLock(true)
 
     @Synchronized
-    fun start(port: Int) {
-        if (serverSocket?.let { !it.isClosed && it.localPort == port } == true) return
+    fun start(port: Int, allowLan: Boolean = false) {
+        val address = if (allowLan) WILDCARD_ADDRESS else LOOPBACK_ADDRESS
+        if (serverSocket?.let { !it.isClosed && it.localPort == port && status.address == address } == true) return
         stop()
         if (port !in MIN_API_PORT..MAX_API_PORT) {
             updateStatus(
                 ApiServerStatus(
                     running = false,
                     port = port,
+                    address = address,
                     lastError = "API port must be between $MIN_API_PORT and $MAX_API_PORT.",
                 ),
             )
@@ -75,10 +77,10 @@ class LocalHttpApiServer(
             val socket = ServerSocket()
             serverSocket = socket
             socket.reuseAddress = true
-            socket.bind(InetSocketAddress(InetAddress.getByName(LOOPBACK_ADDRESS), port))
+            socket.bind(InetSocketAddress(InetAddress.getByName(address), port))
             val executor = ThreadPoolExecutor(0, MAX_HTTP_THREADS, 60L, TimeUnit.SECONDS, SynchronousQueue())
             requestExecutor = executor
-            updateStatus(ApiServerStatus(running = true, port = port))
+            updateStatus(ApiServerStatus(running = true, port = port, address = address))
             thread(
                 start = true,
                 isDaemon = true,
@@ -91,7 +93,12 @@ class LocalHttpApiServer(
                         synchronized(this) {
                             if (serverSocket === socket) {
                                 stop()
-                                updateStatus(ApiServerStatus(running = false, port = port, lastError = error.message))
+                                updateStatus(ApiServerStatus(
+                                    running = false,
+                                    port = port,
+                                    address = address,
+                                    lastError = error.message,
+                                ))
                             }
                         }
                         break
@@ -122,6 +129,7 @@ class LocalHttpApiServer(
                 ApiServerStatus(
                     running = false,
                     port = port,
+                    address = address,
                     lastError = error.message ?: error.javaClass.simpleName,
                 ),
             )
@@ -140,7 +148,7 @@ class LocalHttpApiServer(
         clients.clear()
         requestExecutor?.shutdownNow()
         requestExecutor = null
-        updateStatus(ApiServerStatus(running = false, port = status.port))
+        updateStatus(ApiServerStatus(running = false, port = status.port, address = status.address))
     }
 
     private fun handleClient(socket: Socket) {
@@ -228,7 +236,7 @@ class LocalHttpApiServer(
                 200,
                 jsonObject(
                     "ok" to true,
-                    "address" to LOOPBACK_ADDRESS,
+                    "address" to status.address,
                     "port" to status.port,
                 ),
             )
@@ -673,6 +681,7 @@ class LocalHttpApiServer(
 
     companion object {
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
+        private const val WILDCARD_ADDRESS = "0.0.0.0"
         private const val MIN_API_PORT = 1024
         private const val MAX_API_PORT = 65535
         private const val MAX_HTTP_THREADS = 32

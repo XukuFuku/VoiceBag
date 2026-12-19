@@ -99,6 +99,8 @@ internal fun SettingsPage(vm: StudioViewModel, openAbout: () -> Unit, openProjec
                             Text(error.resolve(resources))
                         }) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
+                    SettingsSwitch(stringResource(R.string.local_api_allow_lan), vm.apiAllowLan,
+                        vm::changeApiAllowLan, help = stringResource(R.string.local_api_allow_lan_help))
                     ApiBusyPolicySetting(vm.apiBusyPolicy, vm::changeApiBusyPolicy)
                 }
             }

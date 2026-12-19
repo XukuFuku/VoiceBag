@@ -175,9 +175,50 @@ class LocalHttpApiServerTest {
         }
     }
 
+    @Test
+    fun lanAccessRebindsSamePortAndReportsTheActiveAddress() {
+        val port = freePort()
+        val server = server()
+        try {
+            server.start(port)
+            assertEquals("127.0.0.1", LocalHttpApiServer.currentStatus().address)
+            assertEquals(200, get(port, "/health").first)
+
+            server.start(port, allowLan = true)
+            assertEquals("0.0.0.0", LocalHttpApiServer.currentStatus().address)
+            val health = get(port, "/health")
+            assertEquals(200, health.first)
+            assertTrue(health.second.contains("\"address\":\"0.0.0.0\""))
+            assertEquals(200, postSpeech(port, "hello"))
+
+            server.start(port, allowLan = false)
+            assertEquals("127.0.0.1", LocalHttpApiServer.currentStatus().address)
+            val localOnly = get(port, "/health")
+            assertEquals(200, localOnly.first)
+            assertTrue(localOnly.second.contains("\"address\":\"127.0.0.1\""))
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun server(active: ActiveDefaults? = defaults): LocalHttpApiServer = LocalHttpApiServer(
         RecordingBridge(model, active, InferResult.Success(audioFile, 0)),
     )
+
+    private fun get(port: Int, path: String): Pair<Int, String> {
+        val connection = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
+        connection.connectTimeout = 3_000
+        connection.readTimeout = 3_000
+        return try {
+            val code = connection.responseCode
+            val body = (connection.errorStream ?: connection.inputStream).use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
+            code to body
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun sendSpeechAndClose(port: Int, input: String) {
         val body = """{"input":"$input"}""".toByteArray()

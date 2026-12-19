@@ -254,6 +254,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     var theme by mutableStateOf(settings.themeMode); private set
     var apiEnabled by mutableStateOf(settings.apiEnabled); private set
+    var apiAllowLan by mutableStateOf(settings.apiAllowLan); private set
     var apiPort by mutableStateOf(settings.apiPort.toString()); private set
     var apiBusyPolicy by mutableStateOf(settings.apiBusyPolicy); private set
     var apiPortError by mutableStateOf<UiText?>(null); private set
@@ -1595,6 +1596,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         apiEnabled = enabled
         settings.apiEnabled = enabled
         ContextCompat.startForegroundService(app, VoiceBoxBackendService.serviceIntent(app))
+    }
+    fun changeApiAllowLan(enabled: Boolean) {
+        if (apiAllowLan == enabled) return
+        apiAllowLan = enabled
+        settings.apiAllowLan = enabled
+        if (apiEnabled) ContextCompat.startForegroundService(app, VoiceBoxBackendService.serviceIntent(app))
     }
     fun changeApiBusyPolicy(policy: ApiBusyPolicy) {
         if (apiBusyPolicy == policy) return
