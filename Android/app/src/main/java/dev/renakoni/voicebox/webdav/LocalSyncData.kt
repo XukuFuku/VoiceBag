@@ -7,6 +7,7 @@ import dev.renakoni.voicebox.VoiceBoxApplication
 import dev.renakoni.voicebox.bridge.ModelRef
 import dev.renakoni.voicebox.studio.StudioStore
 import dev.renakoni.voicebox.studio.StudioVoice
+import dev.renakoni.voicebox.studio.defaultVoiceId
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -281,6 +282,11 @@ internal class LocalSyncData(
             modelDirectories = modelDirectories,
             blobSourcesBySha = blobSourcesBySha,
         )
+    }
+
+    fun revealDefaultVoices(refs: Set<ModelRef>): Boolean {
+        if (refs.isEmpty()) return false
+        return store.clearDefaultVoiceHidden(refs.map(::defaultVoiceId))
     }
 
     private fun readDisplayName(directory: File, first: String, second: String, fallback: String): String {

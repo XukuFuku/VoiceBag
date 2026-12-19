@@ -5,6 +5,9 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun defaultVoiceId(ref: ModelRef): String =
+    "default:${ref.backendId}/${ref.variant}/${ref.modelId}"
+
 data class StudioVoice(
     val id: String,
     val name: String,
@@ -93,6 +96,15 @@ class StudioStore(context: Context) {
 
     internal fun isDefaultVoiceHidden(id: String): Boolean =
         preferences.getBoolean("hidden_default/$id", false)
+
+    /** Restores imported model voices after sync reinstalls their models. */
+    internal fun clearDefaultVoiceHidden(ids: Collection<String>): Boolean {
+        val keys = ids.map { "hidden_default/$it" }.distinct().filter { preferences.contains(it) }
+        if (keys.isEmpty()) return false
+        val editor = preferences.edit()
+        keys.forEach { editor.remove(it) }
+        return editor.commit()
+    }
 
     internal fun deleteVoice(voice: StudioVoice) {
         if (!voice.builtIn) {

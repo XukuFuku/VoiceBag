@@ -336,6 +336,24 @@ internal data class WebDavMergePlan(
     val needsManifestUpload: Boolean
         get() = uploadComponents.isNotEmpty() || uploadBaseModels.isNotEmpty() ||
             uploadVoices.isNotEmpty() || uploadModels.isNotEmpty() || removesRemoteEntries
+
+    /**
+     * Imported model voices hidden by an older deletion. A cloud-first sync restores every
+     * cloud-backed model; other modes restore models this sync downloads. Never reveal a
+     * model whose only copy exists on this device.
+     */
+    fun revealedDefaultVoiceModels(): Set<ModelRef> {
+        if (WebDavCategory.MODELS !in selected) return emptySet()
+        val result = LinkedHashSet<ModelRef>()
+        downloadModels.mapTo(result) { it.ref }
+        if (priority == WebDavPriority.CLOUD) {
+            val localOnly = comparison.models.localOnly.mapTo(HashSet()) { it.key }
+            for (model in merged.models) {
+                if (model.key !in localOnly) result += model.ref
+            }
+        }
+        return result
+    }
 }
 
 internal object SyncRevision {

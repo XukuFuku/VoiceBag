@@ -565,8 +565,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         audio.stop()
         syncDefaults()
     }
-    private fun defaultVoiceId(ref: ModelRef) = "default:${ref.backendId}/${ref.variant}/${ref.modelId}"
-
     fun modelFor(voice: StudioVoice): CharacterModel? = models.firstOrNull { it.ref == voice.model }
     private fun restoreVoiceSelection() {
         if (selectedVoice?.let(::modelFor) != null) return

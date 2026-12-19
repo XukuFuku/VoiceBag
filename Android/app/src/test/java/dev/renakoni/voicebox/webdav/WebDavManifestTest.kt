@@ -582,4 +582,63 @@ class WebDavManifestTest {
         val sampleVoice = voice("voice-timestamp")
         assertEquals(sampleVoice.revision, sampleVoice.copy(updatedAt = 999).revision)
     }
+
+    @Test
+    fun cloudPriorityRevealsCloudBackedDefaultVoicesAfterDeletion() {
+        val local = SyncManifest(
+            models = listOf(
+                model("both"),
+                model("local-only", marker = "c".repeat(64)),
+            ),
+        )
+        val remote = SyncManifest(
+            models = listOf(
+                model("both"),
+                model("cloud-only", marker = "d".repeat(64)),
+            ),
+        )
+
+        val cloud = SyncMerge.plan(local, remote, WebDavPriority.CLOUD)
+        assertEquals(
+            setOf("both", "cloud-only"),
+            cloud.revealedDefaultVoiceModels().map { it.modelId }.toSet(),
+        )
+        assertEquals(listOf("cloud-only"), cloud.downloadModels.map { it.ref.modelId })
+        assertTrue(cloud.revealedDefaultVoiceModels().none { it.modelId == "local-only" })
+
+        val localPriority = SyncMerge.plan(local, remote, WebDavPriority.LOCAL)
+        assertEquals(
+            setOf("cloud-only"),
+            localPriority.revealedDefaultVoiceModels().map { it.modelId }.toSet(),
+        )
+        val overwrite = SyncMerge.plan(local, remote, WebDavPriority.LOCAL_OVERWRITE)
+        assertTrue(overwrite.revealedDefaultVoiceModels().isEmpty())
+        val voicesOnly = SyncMerge.plan(
+            local, remote, WebDavPriority.CLOUD, setOf(WebDavCategory.VOICES),
+        )
+        assertTrue(voicesOnly.revealedDefaultVoiceModels().isEmpty())
+    }
+
+    @Test
+    fun newestPriorityRevealsOnlyCloudModelsThatReplaceLocalContent() {
+        val local = SyncManifest(
+            models = listOf(
+                model("local-newer", marker = "c".repeat(64), updatedAt = 200),
+                model("remote-newer", marker = "c".repeat(64), updatedAt = 100),
+            ),
+        )
+        val remote = SyncManifest(
+            models = listOf(
+                model("local-newer", marker = "d".repeat(64), updatedAt = 100),
+                model("remote-newer", marker = "d".repeat(64), updatedAt = 200),
+            ),
+        )
+
+        val plan = SyncMerge.plan(local, remote, WebDavPriority.NEWEST)
+        assertEquals(listOf("remote-newer"), plan.downloadModels.map { it.ref.modelId })
+        assertEquals(
+            setOf("remote-newer"),
+            plan.revealedDefaultVoiceModels().map { it.modelId }.toSet(),
+        )
+    }
 }

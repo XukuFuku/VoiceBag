@@ -113,11 +113,16 @@ internal class WebDavSyncManager private constructor(app: Context) {
                 }
                 val snapshot = snapshot(selected)
                 val plan = SyncMerge.plan(snapshot.manifest, remote, priority, selected)
+                val revealModels = plan.revealedDefaultVoiceModels()
                 if (!hasWork(plan) && priority != WebDavPriority.LOCAL_OVERWRITE) {
+                    local.revealDefaultVoices(revealModels)
                     return WebDavSyncOutcome.UNCHANGED
                 }
                 val session = SyncSession(client, snapshot, plan, remoteBytes, onProgress)
-                return session.run()
+                val outcome = session.run()
+                // Do not restore voice visibility when the manifest could not be applied.
+                local.revealDefaultVoices(revealModels)
+                return outcome
             } finally {
                 runCatching { cache.save() }
             }

@@ -578,7 +578,9 @@ private fun StorageGroupRow(row: StorageItem, index: Int, count: Int, maxRowByte
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (row.group == StorageGroup.MODELS && row.detail.isNotEmpty()) {
+                    if ((row.group == StorageGroup.MODELS || row.group == StorageGroup.VOICES) &&
+                        row.detail.isNotEmpty() && row.detail != row.name
+                    ) {
                         Text(
                             row.detail,
                             style = MaterialTheme.typography.bodySmall,
