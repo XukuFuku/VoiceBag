@@ -1,6 +1,11 @@
 package dev.renakoni.voicebox
 
+import dev.renakoni.voicebox.AppSettingsRepository.WebDavPriority
 import dev.renakoni.voicebox.core.InstalledBackend
+import dev.renakoni.voicebox.webdav.WebDavCategory
+import dev.renakoni.voicebox.webdav.WebDavConfig
+import dev.renakoni.voicebox.webdav.WebDavSyncManager
+import dev.renakoni.voicebox.webdav.WebDavSyncOutcome
 import dev.renakoni.voicebox.studio.storage.ReviewedFile
 import dev.renakoni.voicebox.studio.storage.StorageAction
 import dev.renakoni.voicebox.studio.storage.removeReviewedFiles
@@ -578,6 +583,27 @@ class VoiceBoxBackendService : Service() {
         val args = referenceArguments(name, reference).apply { putString("id", ref.modelId); putString("variant", ref.variant) }
         modelRepository.provider(ref.backendId).perform(LibraryAction.EDIT_REFERENCE, args, context) { _, _ -> }
         ImportedVoice(ref, name.trim())
+    }
+
+    /** WebDAV replaces model directories, so it shares the single worker gate with imports and inference. */
+    internal fun syncWebDav(
+        priority: WebDavPriority,
+        selected: Set<WebDavCategory>,
+        onProgress: (Int?) -> Unit,
+        onComplete: (Result<WebDavSyncOutcome>) -> Unit,
+    ): Boolean {
+        val config = WebDavConfig(
+            url = settingsRepository.webDavUrl,
+            username = settingsRepository.webDavUsername,
+            password = settingsRepository.webDavPassword,
+        )
+        return importOnWorker(onComplete, message = R.string.webdav_syncing) { _, _ ->
+            try {
+                WebDavSyncManager.get(applicationContext).sync(config, priority, selected, onProgress)
+            } finally {
+                app.backends.providers.forEach { it.invalidateMetadata() }
+            }
+        }
     }
 
     private fun <T> importOnWorker(

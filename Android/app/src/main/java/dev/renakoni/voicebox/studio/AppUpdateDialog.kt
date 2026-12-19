@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.HtmlCompat
 import androidx.core.content.FileProvider
+import dev.renakoni.voicebox.AppRepository
 import dev.renakoni.voicebox.BuildConfig
 import dev.renakoni.voicebox.R
-import dev.renakoni.voicebox.core.DownloadSources
 import dev.renakoni.voicebox.core.i18n.UiText
 
 @Composable
@@ -177,7 +177,7 @@ private fun AppUpdateDialog(release: AppUpdate?, state: UpdateState, onDismiss: 
                             Text(stringResource(if (newer) R.string.update_later else R.string.update_close))
                         }
                         if (state != UpdateState.Checking) {
-                            val url = release?.apk?.url ?: DownloadSources.cnbReleases
+                            val url = release?.apk?.url ?: AppRepository.releasesUrl
                             StudioButton({ openLink(url) }, enabled = !downloading, style = StudioButtonStyle.Secondary) {
                                 Text(stringResource(if (newer) R.string.update_manual else R.string.update_release_page))
                             }

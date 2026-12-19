@@ -7,7 +7,14 @@ import dev.renakoni.voicebox.bridge.*
 import java.io.File
 
 internal fun InstalledBridge.openProvider(context: Context, work: File, settings: Bundle): BackendProvider {
-    val loader = DexClassLoader(File(directory, code).absolutePath, context.codeCacheDir.absolutePath,
+    val codeFile = File(directory, code)
+    // WebDAV restoration copies bridge packages instead of running BridgePackage.install(),
+    // which normally makes the DEX APK/JAR read-only. DexClassLoader rejects writable code,
+    // so repair older synced installations here before attempting to load the bridge.
+    if (codeFile.canWrite() && !codeFile.setReadOnly()) {
+        error("Cannot protect bridge DEX")
+    }
+    val loader = DexClassLoader(codeFile.absolutePath, context.codeCacheDir.absolutePath,
         directory.absolutePath, BackendEntry::class.java.classLoader)
     val entry = loader.loadClass(entry).asSubclass(BackendEntry::class.java)
     check(entry.classLoader === loader) { "Backend entry must come from its own package" }

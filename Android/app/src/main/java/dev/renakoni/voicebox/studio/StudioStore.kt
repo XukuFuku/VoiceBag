@@ -17,6 +17,7 @@ data class StudioVoice(
     val referenceLanguage: String = "auto",
     val avatarPath: String = "",
     val communityPreset: Boolean = false,
+    val updatedAt: Long = 0,
 )
 
 internal data class CommunityReferenceLink(val bundleId: String, val path: String?)
@@ -67,7 +68,7 @@ class StudioStore(context: Context) {
                 ModelRef(item.getString("backend"), item.getString("variant"), item.getString("model")),
                 item.getString("audio"), item.getString("audioName"), item.getString("transcript"),
                 item.getLong("duration"), referenceLanguage = item.getString("referenceLanguage"),
-                communityPreset = item.optBoolean("communityPreset"))
+                communityPreset = item.optBoolean("communityPreset"), updatedAt = item.optLong("updatedAt", 0L))
         }
     }
 
@@ -79,6 +80,7 @@ class StudioStore(context: Context) {
                 .put("model", voice.model.modelId).put("audio", voice.audioPath)
                 .put("audioName", voice.audioName).put("transcript", voice.transcript)
                 .put("duration", voice.durationMs).put("referenceLanguage", voice.referenceLanguage)
+                .put("updatedAt", voice.updatedAt)
                 .apply { if (voice.communityPreset) put("communityPreset", true) })
         }
         val previous = preferences.getString("voices", null)

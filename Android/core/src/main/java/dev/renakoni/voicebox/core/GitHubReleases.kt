@@ -6,6 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object GitHubReleases {
+    /** Upstream repository that publishes bridge and runtime release assets. */
     const val repository = "Renakoni/VoiceBag"
     const val projectUrl = "https://github.com/$repository"
     const val releasesUrl = "$projectUrl/releases"
@@ -28,15 +29,18 @@ object GitHubReleases {
         } while (items.length() == 50)
     }
 
-    fun latestTag(): String? = request("$releasesUrl/latest", "HEAD", followRedirects = false, timeout = 4_000) { connection ->
-        val status = connection.responseCode
-        if (status == HttpURLConnection.HTTP_NOT_FOUND) return@request null
-        check(status in 300..399) { "HTTP $status from ${connection.url.host}" }
-        val releaseUrl = URL(connection.url, checkNotNull(connection.getHeaderField("Location"))).toExternalForm()
-        if (releaseUrl == releasesUrl) null else {
-            val prefix = "$releasesUrl/tag/"
-            check(releaseUrl.startsWith(prefix)) { "Unexpected latest release URL" }
-            releaseUrl.removePrefix(prefix)
+    fun latestTag(repository: String = this.repository): String? {
+        val repositoryReleasesUrl = "https://github.com/$repository/releases"
+        return request("$repositoryReleasesUrl/latest", "HEAD", followRedirects = false, timeout = 4_000) { connection ->
+            val status = connection.responseCode
+            if (status == HttpURLConnection.HTTP_NOT_FOUND) return@request null
+            check(status in 300..399) { "HTTP $status from ${connection.url.host}" }
+            val releaseUrl = URL(connection.url, checkNotNull(connection.getHeaderField("Location"))).toExternalForm()
+            if (releaseUrl == repositoryReleasesUrl) null else {
+                val prefix = "$repositoryReleasesUrl/tag/"
+                check(releaseUrl.startsWith(prefix)) { "Unexpected latest release URL" }
+                releaseUrl.removePrefix(prefix)
+            }
         }
     }
 
@@ -45,7 +49,7 @@ object GitHubReleases {
         it.contentLengthLong.also { length -> check(length > 0) { "Missing download size" } }
     }
 
-    fun releaseNotesHtml(tag: String): String? {
+    fun releaseNotesHtml(tag: String, repository: String = this.repository): String? {
         val release = JSONObject(text("https://api.github.com/repos/$repository/releases/tags/$tag", "application/vnd.github.html+json"))
         return if (release.isNull("body_html")) null else release.getString("body_html")
     }

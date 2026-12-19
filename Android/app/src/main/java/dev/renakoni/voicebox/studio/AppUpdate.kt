@@ -8,9 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.renakoni.voicebox.AppRepository
 import dev.renakoni.voicebox.BuildConfig
 import dev.renakoni.voicebox.R
-import dev.renakoni.voicebox.core.DownloadSources
 import dev.renakoni.voicebox.core.GitHubReleases
 import dev.renakoni.voicebox.core.ModelDownload
 import dev.renakoni.voicebox.core.downloadModelFile
@@ -19,25 +19,22 @@ import dev.renakoni.voicebox.core.i18n.requireUi
 import dev.renakoni.voicebox.core.i18n.userText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
-import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
 
-private const val APP_RELEASES_URL = GitHubReleases.releasesUrl
+private const val APP_RELEASES_URL = AppRepository.releasesUrl
 private val apkDownloadLock = Mutex()
 
-internal data class AppUpdate(val version: String, val code: Int, val notesHtml: String?, val apk: ModelDownload) {
-    val releaseUrl get() = apk.url.substringBefore("/download/") + "/tag/v$version"
+internal data class AppUpdate(val version: String, val code: Int, val tag: String, val notesHtml: String?, val apk: ModelDownload) {
+    val releaseUrl get() = "$APP_RELEASES_URL/tag/$tag"
 
     fun notesFor(language: String): String? {
         val html = notesHtml ?: return null
@@ -55,50 +52,22 @@ internal data class AppUpdate(val version: String, val code: Int, val notesHtml:
         // GitHub renders level-two Markdown headings as HTML.
         private val notesHeading = Regex("<h2\\b[^>]*>(.*?)</h2\\s*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
-        suspend fun fetch(): AppUpdate? = coroutineScope {
-            val upstream = async(Dispatchers.IO) { runCatching { GitHubReleases.latestTag() } }
-            val domestic = runCatching { mirrorRelease() }
-            val latest = upstream.await()
-            if (domestic.isFailure && latest.isFailure) throw checkNotNull(latest.exceptionOrNull())
-            val installed = checkNotNull(releaseVersion("v${BuildConfig.VERSION_NAME}"))
-            val mirror = domestic.getOrNull()?.takeIf {
-                it.code > BuildConfig.VERSION_CODE && compareVersions(checkNotNull(releaseVersion("v${it.version}")), installed) > 0
-            }
-            val tag = latest.getOrNull() ?: return@coroutineScope mirror
-            val candidate = releaseVersion(tag) ?: return@coroutineScope mirror
-            val available = mirror?.let { checkNotNull(releaseVersion("v${it.version}")) } ?: installed
-            if (compareVersions(candidate, available) <= 0) return@coroutineScope mirror
-            try { githubRelease(tag) ?: mirror } catch (error: Exception) { mirror ?: throw error }
-        }
-
-        private fun mirrorRelease(): AppUpdate {
-            val manifest = JSONObject(GitHubReleases.indexText("${DownloadSources.cnbIndex}/stable.json"))
-            val tag = manifest.getString("tag")
-            val version = manifest.getString("versionName")
-            val code = manifest.getInt("versionCode")
-            require(tag == "v$version" && releaseVersion(tag) != null && code > 0)
-            val apk = manifest.getJSONObject("apk")
-            val name = apk.getString("name")
-            require(name in listOf("Voicebox-$version-arm64.apk", "VoiceBag-$version-arm64.apk"))
-            val url = "${DownloadSources.cnbReleases}/download/$tag/$name"
-            val bytes = apk.getLong("size")
-            val digest = apk.getString("sha256")
-            require(apk.getString("url") == url && bytes > 0 && digest.matches(Regex("[0-9a-f]{64}")))
-            val notes = if (manifest.isNull("notesHtml")) null else manifest.getString("notesHtml")
-            return AppUpdate(version, code, notes, ModelDownload(url, bytes, digest))
+        suspend fun fetch(): AppUpdate? = withContext(Dispatchers.IO) {
+            val tag = GitHubReleases.latestTag(AppRepository.repository) ?: return@withContext null
+            githubRelease(tag)
         }
 
         private fun githubRelease(tag: String): AppUpdate? {
-            val versions = GitHubReleases.text("https://raw.githubusercontent.com/${GitHubReleases.repository}/refs/tags/$tag/Android/gradle.properties")
+            val versions = GitHubReleases.text("https://raw.githubusercontent.com/${AppRepository.repository}/refs/tags/$tag/Android/gradle.properties")
             val properties = Properties().apply { versions.reader().use(::load) }
             val code = properties.getProperty("voiceboxVersionCode").toInt()
             val version = properties.getProperty("voiceboxVersionName")
-            require(code > 0 && tag == "v$version")
+            require(code > 0 && AppRepository.matchesReleaseTag(tag, version))
             if (code <= BuildConfig.VERSION_CODE) return null
 
             val assetBase = "$APP_RELEASES_URL/download/$tag"
             val checksums = GitHubReleases.text("$assetBase/SHA256SUMS.txt")
-            val checksum = Regex("([0-9a-fA-F]{64})[ \\t]+\\*?((?:Voicebox|VoiceBag)-${Regex.escape(version)}-arm64\\.apk)")
+            val checksum = AppRepository.checksumLinePattern(version)
             val (_, digest, name) = checksums.lineSequence().mapNotNull { checksum.matchEntire(it.trim()) }.single().groupValues
             val url = "$assetBase/$name"
             val bytes = GitHubReleases.size(url)
@@ -108,17 +77,8 @@ internal data class AppUpdate(val version: String, val code: Int, val notesHtml:
                 Log.w("VoiceBoxUpdate", "Could not load release notes", e)
                 null
             }
-            return AppUpdate(version, code, notes, ModelDownload(url, bytes, digest.lowercase()))
+            return AppUpdate(version, code, tag, notes, ModelDownload(url, bytes, digest.lowercase()))
         }
-
-        private fun releaseVersion(tag: String): Triple<Int, Int, Int>? {
-            val parts = Regex("v([0-9]+)\\.([0-9]+)\\.([0-9]+)").matchEntire(tag)?.groupValues ?: return null
-            return Triple(parts[1].toIntOrNull() ?: return null, parts[2].toIntOrNull() ?: return null,
-                parts[3].toIntOrNull() ?: return null)
-        }
-
-        private fun compareVersions(a: Triple<Int, Int, Int>, b: Triple<Int, Int, Int>) =
-            compareValuesBy(a, b, { it.first }, { it.second }, { it.third })
 
         private fun releaseNotes(tag: String): String? {
             val parser = Xml.newPullParser().apply { setInput(GitHubReleases.text("$APP_RELEASES_URL.atom").reader()) }
@@ -132,7 +92,7 @@ internal data class AppUpdate(val version: String, val code: Int, val notesHtml:
                 }
             }
             // Independent bridge releases can push the app tag out of the public feed.
-            return GitHubReleases.releaseNotesHtml(tag)
+            return GitHubReleases.releaseNotesHtml(tag, AppRepository.repository)
         }
     }
 }

@@ -20,10 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import dev.renakoni.voicebox.AppRepository
 import dev.renakoni.voicebox.BuildConfig
 import dev.renakoni.voicebox.R
 
-internal const val PROJECT_URL = dev.renakoni.voicebox.core.GitHubReleases.projectUrl
+internal const val PROJECT_URL = AppRepository.projectUrl
 
 @Composable
 internal fun AboutPage(onBack: () -> Unit, onCheckUpdate: () -> Unit, openLink: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -51,7 +52,7 @@ internal fun AboutPage(onBack: () -> Unit, onCheckUpdate: () -> Unit, openLink: 
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column {
                     AboutAction(resources.getString(R.string.update_check), resources.getString(R.string.update_release_notes), onCheckUpdate)
-                    AboutAction("GitHub", dev.renakoni.voicebox.core.GitHubReleases.repository) { openLink(PROJECT_URL) }
+                    AboutAction("GitHub", AppRepository.repository) { openLink(PROJECT_URL) }
                     AboutAction(resources.getString(R.string.report_issue)) { openLink("$PROJECT_URL/issues") }
                     AboutAction(resources.getString(R.string.open_source_license), "AGPL-3.0") { openLink("$PROJECT_URL/blob/main/LICENSE") }
                 }

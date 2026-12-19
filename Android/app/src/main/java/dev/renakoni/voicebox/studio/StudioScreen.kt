@@ -64,7 +64,7 @@ internal enum class StudioTab(val label: Int) : StudioDestination {
 }
 
 private enum class StudioDetail : StudioDestination {
-    PICKER, VOICE_EDITOR, CHECKPOINT_EDITOR, COMMUNITY, ABOUT, STORAGE,
+    PICKER, VOICE_EDITOR, CHECKPOINT_EDITOR, COMMUNITY, ABOUT, STORAGE, WEBDAV,
 }
 
 private data class StudioPage(
@@ -88,10 +88,13 @@ fun StudioScreen(vm: StudioViewModel, pickReference: () -> Unit, pickRuntimePack
     val appUpdate: AppUpdateViewModel = viewModel()
     var showingAbout by rememberSaveable { mutableStateOf(false) }
     var showingStorage by rememberSaveable { mutableStateOf(false) }
+    var showingWebDav by rememberSaveable { mutableStateOf(false) }
     val closeAbout = { showingAbout = false; vm.tab = StudioTab.SETTINGS }
     val closeStorage = { showingStorage = false; vm.tab = StudioTab.SETTINGS }
+    val closeWebDav = { showingWebDav = false; vm.tab = StudioTab.SETTINGS }
     val page = when {
         showingStorage -> StudioPage(StudioDetail.STORAGE)
+        showingWebDav -> StudioPage(StudioDetail.WEBDAV)
         showingAbout -> StudioPage(StudioDetail.ABOUT)
         vm.checkpointDraft != null -> StudioPage(StudioDetail.CHECKPOINT_EDITOR, checkpoint = vm.checkpointDraft)
         vm.draft != null -> StudioPage(StudioDetail.VOICE_EDITOR, voice = vm.draft)
@@ -107,6 +110,7 @@ fun StudioScreen(vm: StudioViewModel, pickReference: () -> Unit, pickRuntimePack
     LaunchedEffect(vm.notice, notice) { notice?.let { snackbar.showSnackbar(it); vm.clearNotice() } }
     BackHandler(page.destination != StudioTab.CREATE) {
         if (showingStorage) closeStorage()
+        else if (showingWebDav) closeWebDav()
         else if (showingAbout) closeAbout()
         else if (vm.recordingMs != null) vm.cancelReferenceRecording()
         else if (vm.checkpointDraft != null) vm.closeCheckpointImport()
@@ -177,11 +181,12 @@ fun StudioScreen(vm: StudioViewModel, pickReference: () -> Unit, pickRuntimePack
                     StudioTab.CREATE -> CreatePage(vm, saveAudio, shareAudio, sendQqAudio, pickRuntimePackage, Modifier.fillMaxWidth())
                     StudioTab.VOICES -> VoicesPage(vm, Modifier.fillMaxWidth())
                     StudioTab.SETTINGS -> SettingsPage(vm, { showingAbout = true }, { openLink(PROJECT_URL) },
-                        { showingStorage = true }, Modifier.fillMaxWidth())
+                        { showingStorage = true }, { showingWebDav = true }, Modifier.fillMaxWidth())
                     StudioDetail.STORAGE -> StoragePage(vm, closeStorage, {
                         showingStorage = false
                         vm.tab = StudioTab.VOICES
                     })
+                    StudioDetail.WEBDAV -> WebDavSettingsPage(vm, closeWebDav, Modifier.fillMaxWidth())
                     StudioTab.MODELS -> ModelsPage(vm, modelsVisible, Modifier.fillMaxWidth())
                     StudioDetail.ABOUT -> AboutPage(closeAbout, appUpdate::open, openLink, Modifier.fillMaxWidth())
                 }
@@ -189,6 +194,7 @@ fun StudioScreen(vm: StudioViewModel, pickReference: () -> Unit, pickRuntimePack
         }
     }
     AppUpdateDialogHost(appUpdate, vm::notify, openLink)
+    WebDavSyncDialogs(vm)
 }
 
 @Composable

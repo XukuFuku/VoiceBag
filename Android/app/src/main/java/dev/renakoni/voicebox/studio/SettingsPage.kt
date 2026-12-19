@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SettingsPage(vm: StudioViewModel, openAbout: () -> Unit, openProject: () -> Unit,
-    openStorage: () -> Unit, modifier: Modifier) {
+    openStorage: () -> Unit, openWebDav: () -> Unit, modifier: Modifier) {
     val resources = LocalResources.current
     Column(modifier.fillMaxHeight()) {
         PageHeader(stringResource(R.string.settings))
@@ -101,6 +102,23 @@ internal fun SettingsPage(vm: StudioViewModel, openAbout: () -> Unit, openProjec
                     ApiBusyPolicySetting(vm.apiBusyPolicy, vm::changeApiBusyPolicy)
                 }
             }
+            SettingsGroup(stringResource(R.string.settings_sync)) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = openWebDav).heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.webdav_sync), style = MaterialTheme.typography.titleMedium)
+                        val status = if (vm.webDavEnabled) {
+                            stringResource(R.string.webdav_status_enabled) + " · " +
+                                stringResource(vm.webDavPriority.label)
+                        } else stringResource(R.string.webdav_status_disabled)
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -129,11 +147,11 @@ private fun ApiBusyPolicySetting(policy: ApiBusyPolicy, onSelect: (ApiBusyPolicy
     Row(Modifier.fillMaxWidth().clickable { expanded = true }.heightIn(min = 56.dp)
         .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.api_busy_policy), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(policy.detail), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        SettingTitleWithHelp(
+            title = stringResource(R.string.api_busy_policy),
+            help = stringResource(policy.detail),
+            modifier = Modifier.weight(1f),
+        )
         Box {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(policy.label), style = MaterialTheme.typography.bodyMedium,
@@ -190,13 +208,52 @@ private fun ThemeSetting(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 }
 
 @Composable
+internal fun SettingTitleWithHelp(title: String, help: String?, modifier: Modifier = Modifier) {
+    if (help == null) {
+        Text(title, modifier = modifier, style = MaterialTheme.typography.titleMedium)
+        return
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+        SettingHelpButton(help)
+    }
+}
+
+@Composable
+private fun SettingHelpButton(help: String) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                Icons.Default.Info,
+                stringResource(R.string.setting_help),
+                Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.medium,
+        ) {
+            Text(
+                help,
+                modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SettingsSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true,
-    detail: String? = null, horizontalPadding: Dp = 16.dp) {
+    detail: String? = null, help: String? = null, horizontalPadding: Dp = 16.dp) {
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .heightIn(min = 56.dp).padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            SettingTitleWithHelp(title, help)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)

@@ -44,7 +44,9 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -57,6 +59,13 @@ import androidx.lifecycle.viewModelScope
 import dev.renakoni.voicebox.AppSettingsRepository
 import dev.renakoni.voicebox.AppSettingsRepository.AccelerationMode
 import dev.renakoni.voicebox.AppSettingsRepository.ApiBusyPolicy
+import dev.renakoni.voicebox.AppSettingsRepository.WebDavPriority
+import dev.renakoni.voicebox.webdav.WebDavCategory
+import dev.renakoni.voicebox.webdav.WebDavConfig
+import dev.renakoni.voicebox.webdav.WebDavDiffSummary
+import dev.renakoni.voicebox.webdav.WebDavSyncManager
+import dev.renakoni.voicebox.webdav.WebDavSyncOutcome
+import dev.renakoni.voicebox.webdav.normalizedBaseUrl
 import dev.renakoni.voicebox.gptResourceStatus
 import dev.renakoni.voicebox.BackendServiceListener
 import dev.renakoni.voicebox.BackendServiceState
@@ -249,6 +258,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var apiBusyPolicy by mutableStateOf(settings.apiBusyPolicy); private set
     var apiPortError by mutableStateOf<UiText?>(null); private set
 
+    var webDavEnabled by mutableStateOf(settings.webDavEnabled); private set
+    var webDavCheckOnLaunch by mutableStateOf(settings.webDavCheckOnLaunch); private set
+    var webDavUrl by mutableStateOf(settings.webDavUrl); private set
+    var webDavUsername by mutableStateOf(settings.webDavUsername); private set
+    var webDavPassword by mutableStateOf(settings.webDavPassword); private set
+    var webDavPriority by mutableStateOf(settings.webDavPriority); private set
+    internal var webDavCategories by mutableStateOf(savedWebDavCategories()); private set
+    var webDavChecking by mutableStateOf(false); private set
+    var webDavTesting by mutableStateOf(false); private set
+    var webDavTestOk by mutableStateOf<Boolean?>(null); private set
+    var webDavTestMessage by mutableStateOf<UiText?>(null); private set
+    var webDavSyncing by mutableStateOf(false); private set
+    var webDavProgress by mutableStateOf<Int?>(null); private set
+    internal var webDavConflict by mutableStateOf<WebDavDiffSummary?>(null); private set
+    private var webDavStartupCheckRequested = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     val audio = AudioPreview(app, { preview = it }, { notify(UiText(R.string.audio_play_failed)) })
     private val streamAudio = StreamingPlayback(app, viewModelScope, { streamPreview = it }) { error ->
         Log.e("VoiceStudio", "Stream playback failed", error)
@@ -266,7 +292,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
     val selectedVoice get() = voices.firstOrNull { it.id == selectedId }
     val busy get() = state.busy || pendingRequest != null || importing || community.working ||
-        (officialDownload.requestId != null && !officialDownload.finished) || streamPreview != null
+        (officialDownload.requestId != null && !officialDownload.finished) || streamPreview != null || webDavSyncing
     internal val voiceActionsEnabled get() = !busy && !fileBusy && !loading
     val backend get() = if (ExecutionBackend.WEBGPU in availableBackends) ExecutionBackend.WEBGPU else ExecutionBackend.CPU
     val selectedModelNeedsGpu get() = !gpuEnabled && selectedVoice?.let(::modelFor)?.executionModes ==
@@ -334,6 +360,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             backendModes = emptyMap()
             pendingRequest = null
             cancelling = false
+            webDavSyncing = false
+            webDavProgress = null
             state = BackendServiceState()
             generationError = UiText(R.string.service_disconnected)
         }
@@ -512,6 +540,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (!canBrowseCommunity) community.close()
                 restoreVoiceSelection()
                 syncDefaults(warmup)
+                maybeCheckWebDavOnLaunch()
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.e("VoiceStudio", "Cannot load voices", error)
@@ -819,7 +848,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }?.let { File(referenceRoot, "${UUID.randomUUID()}.${it.extension}") }
                     val voice = StudioVoice(value.id, value.name.trim(), model,
                         copy?.absolutePath ?: value.audioPath, value.audioName, value.transcript.trim(), value.durationMs,
-                        referenceLanguage = value.referenceLanguage, avatarPath = value.avatarPath, communityPreset = value.communityPreset)
+                        referenceLanguage = value.referenceLanguage, avatarPath = value.avatarPath,
+                        communityPreset = value.communityPreset, updatedAt = System.currentTimeMillis())
                     try {
                         source?.let {
                             requireUi(it.isFile) { UiText(R.string.reference_missing) }
@@ -1581,6 +1611,216 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         ContextCompat.startForegroundService(app, VoiceBoxBackendService.serviceIntent(app))
         notify(UiText(R.string.port_updated))
     }
+
+    private fun savedWebDavCategories(): Set<WebDavCategory> {
+        val categories = LinkedHashSet<WebDavCategory>()
+        if (settings.webDavSyncComponents) categories += WebDavCategory.COMPONENTS
+        if (settings.webDavSyncBaseModels) categories += WebDavCategory.BASE_MODELS
+        if (settings.webDavSyncVoices) categories += WebDavCategory.VOICES
+        if (settings.webDavSyncModels) categories += WebDavCategory.MODELS
+        return categories
+    }
+
+    private fun clearWebDavTestResult() {
+        webDavTestOk = null
+        webDavTestMessage = null
+    }
+
+    private fun persistWebDavCategory(category: WebDavCategory, enabled: Boolean) {
+        when (category) {
+            WebDavCategory.COMPONENTS -> settings.webDavSyncComponents = enabled
+            WebDavCategory.BASE_MODELS -> settings.webDavSyncBaseModels = enabled
+            WebDavCategory.VOICES -> settings.webDavSyncVoices = enabled
+            WebDavCategory.MODELS -> settings.webDavSyncModels = enabled
+        }
+    }
+
+    fun editWebDavUrl(value: String) {
+        webDavUrl = value
+        settings.webDavUrl = value
+        clearWebDavTestResult()
+    }
+
+    fun editWebDavUsername(value: String) {
+        webDavUsername = value
+        settings.webDavUsername = value
+        clearWebDavTestResult()
+    }
+
+    fun editWebDavPassword(value: String) {
+        webDavPassword = value
+        settings.webDavPassword = value
+        clearWebDavTestResult()
+    }
+
+    fun changeWebDavEnabled(enabled: Boolean) {
+        if (enabled && normalizedBaseUrl(settings.webDavUrl) == null) {
+            notify(UiText(R.string.webdav_error_config))
+            return
+        }
+        webDavEnabled = enabled
+        settings.webDavEnabled = enabled
+    }
+
+    fun changeWebDavCheckOnLaunch(enabled: Boolean) {
+        if (webDavSyncing || webDavChecking || webDavTesting) return
+        webDavCheckOnLaunch = enabled
+        settings.webDavCheckOnLaunch = enabled
+    }
+
+    internal fun changeWebDavCategory(category: WebDavCategory, enabled: Boolean) {
+        if (webDavSyncing || webDavChecking || webDavTesting) return
+        val categories = LinkedHashSet(webDavCategories)
+        if (enabled) categories += category else categories -= category
+        webDavCategories = categories
+        persistWebDavCategory(category, enabled)
+        webDavConflict = null
+    }
+
+    fun changeWebDavPriority(priority: WebDavPriority) {
+        webDavPriority = priority
+        settings.webDavPriority = priority
+    }
+
+    fun testWebDavConnection() {
+        if (webDavSyncing || webDavChecking || webDavTesting) return
+        val url = settings.webDavUrl
+        if (normalizedBaseUrl(url) == null) {
+            webDavTestOk = false
+            webDavTestMessage = UiText(R.string.webdav_error_config)
+            return
+        }
+        val config = WebDavConfig(url, settings.webDavUsername, settings.webDavPassword)
+        webDavTesting = true
+        clearWebDavTestResult()
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    WebDavSyncManager.get(app).testConnection(config)
+                }
+                if (settings.webDavUrl == config.url && settings.webDavUsername == config.username &&
+                    settings.webDavPassword == config.password) {
+                    webDavTestOk = result.ok
+                    webDavTestMessage = result.error ?: UiText(R.string.webdav_test_success)
+                }
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                webDavTestOk = false
+                webDavTestMessage = error.userText() ?: UiText(R.string.webdav_error_generic)
+            } finally {
+                webDavTesting = false
+            }
+        }
+    }
+
+    fun dismissWebDavConflict() {
+        webDavConflict = null
+    }
+
+    fun syncWebDavNow() {
+        if (!webDavEnabled) {
+            notify(UiText(R.string.webdav_enable_first))
+            return
+        }
+        if (normalizedBaseUrl(settings.webDavUrl) == null) {
+            notify(UiText(R.string.webdav_error_config))
+            return
+        }
+        startWebDavSync()
+    }
+
+    fun syncWebDavFromPrompt(priority: WebDavPriority) {
+        changeWebDavPriority(priority)
+        if (startWebDavSync()) webDavConflict = null
+    }
+
+    private fun startWebDavSync(): Boolean {
+        if (webDavSyncing || webDavChecking || webDavTesting) return false
+        if (webDavCategories.isEmpty()) {
+            notify(UiText(R.string.webdav_select_content))
+            return false
+        }
+        val backend = service
+        if (backend == null) {
+            notify(UiText(R.string.service_disconnected))
+            return false
+        }
+        if (busy) {
+            notify(UiText(R.string.webdav_engine_busy))
+            return false
+        }
+        webDavSyncing = true
+        webDavProgress = null
+        audio.stop()
+        val priority = settings.webDavPriority
+        val accepted = try {
+            backend.syncWebDav(
+                priority = priority,
+                selected = webDavCategories,
+                onProgress = { percent ->
+                    mainHandler.post { if (webDavSyncing) webDavProgress = percent }
+                },
+                onComplete = { result ->
+                    webDavSyncing = false
+                    webDavProgress = null
+                    result.onSuccess { outcome ->
+                        notify(UiText(if (outcome == WebDavSyncOutcome.CHANGED) {
+                            R.string.webdav_sync_complete
+                        } else {
+                            R.string.webdav_sync_unchanged
+                        }))
+                    }.onFailure { error ->
+                        notify(error.userText() ?: UiText(R.string.webdav_sync_failed))
+                    }
+                    refreshResources()
+                },
+            )
+        } catch (error: Exception) {
+            webDavSyncing = false
+            webDavProgress = null
+            notify(error.userText() ?: UiText(R.string.webdav_sync_failed))
+            return false
+        }
+        if (!accepted) {
+            webDavSyncing = false
+            webDavProgress = null
+            notify(UiText(R.string.webdav_engine_busy))
+            return false
+        }
+        return true
+    }
+
+    private fun maybeCheckWebDavOnLaunch() {
+        if (webDavStartupCheckRequested || !connected) return
+        webDavStartupCheckRequested = true
+        if (!settings.webDavEnabled || !settings.webDavCheckOnLaunch) return
+        if (normalizedBaseUrl(settings.webDavUrl) == null) return
+        val categories = webDavCategories
+        if (categories.isEmpty()) return
+        val config = WebDavConfig(settings.webDavUrl, settings.webDavUsername, settings.webDavPassword)
+        webDavChecking = true
+        viewModelScope.launch {
+            try {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        WebDavSyncManager.get(app).checkOnColdStart(config, categories)
+                    }
+                }.getOrNull()
+                if (!settings.webDavEnabled || !settings.webDavCheckOnLaunch || result == null || !result.performed) return@launch
+                if (categories != webDavCategories) return@launch
+                result.error?.let { error ->
+                    Log.w("VoiceStudio", "WebDAV startup check failed: ${error.key ?: error.resourceId}")
+                }
+                val summary = result.summary
+                if (summary != null && summary.hasDifferences && !webDavSyncing) {
+                    webDavConflict = summary
+                }
+            } finally {
+                webDavChecking = false
+            }
+        }
+    }
+
     fun export(uri: Uri, path: String) = viewModelScope.launch {
         val result = withContext(Dispatchers.IO) {
             runCatching {

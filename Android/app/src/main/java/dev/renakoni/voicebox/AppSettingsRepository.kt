@@ -4,10 +4,14 @@ import android.content.Context
 
 class AppSettingsRepository(
     private val storage: Storage,
+    private val webDavStorage: Storage = storage,
 ) {
     constructor(context: Context) : this(
         SharedPreferencesStorage(
             context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+        ),
+        SharedPreferencesStorage(
+            context.getSharedPreferences(WEBDAV_PREFERENCES_NAME, Context.MODE_PRIVATE),
         ),
     ) {
         if (storage.getString(KEY_ACCELERATION_MODE, "").isEmpty()) {
@@ -33,6 +37,13 @@ class AppSettingsRepository(
     enum class ApiBusyPolicy(val storageValue: String) {
         QUEUE("queue"),
         REJECT("reject"),
+    }
+
+    enum class WebDavPriority(val storageValue: String) {
+        LOCAL("local"),
+        CLOUD("cloud"),
+        NEWEST("newest"),
+        LOCAL_OVERWRITE("local_overwrite"),
     }
 
     interface Storage {
@@ -74,6 +85,68 @@ class AppSettingsRepository(
         } ?: ApiBusyPolicy.QUEUE
         set(value) {
             storage.putString(KEY_API_BUSY_POLICY, value.storageValue)
+        }
+
+    var webDavEnabled: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_ENABLED, false)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_ENABLED, value)
+        }
+
+    var webDavCheckOnLaunch: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_CHECK_ON_LAUNCH, true)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_CHECK_ON_LAUNCH, value)
+        }
+
+    var webDavUrl: String
+        get() = webDavStorage.getString(KEY_WEBDAV_URL, "")
+        set(value) {
+            webDavStorage.putString(KEY_WEBDAV_URL, value)
+        }
+
+    var webDavUsername: String
+        get() = webDavStorage.getString(KEY_WEBDAV_USERNAME, "")
+        set(value) {
+            webDavStorage.putString(KEY_WEBDAV_USERNAME, value)
+        }
+
+    var webDavPassword: String
+        get() = webDavStorage.getString(KEY_WEBDAV_PASSWORD, "")
+        set(value) {
+            webDavStorage.putString(KEY_WEBDAV_PASSWORD, value)
+        }
+
+    var webDavPriority: WebDavPriority
+        get() = WebDavPriority.entries.firstOrNull {
+            it.storageValue == webDavStorage.getString(KEY_WEBDAV_PRIORITY, WebDavPriority.LOCAL.storageValue)
+        } ?: WebDavPriority.LOCAL
+        set(value) {
+            webDavStorage.putString(KEY_WEBDAV_PRIORITY, value.storageValue)
+        }
+
+    var webDavSyncComponents: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_SYNC_COMPONENTS, false)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_SYNC_COMPONENTS, value)
+        }
+
+    var webDavSyncBaseModels: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_SYNC_BASE_MODELS, false)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_SYNC_BASE_MODELS, value)
+        }
+
+    var webDavSyncVoices: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_SYNC_VOICES, true)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_SYNC_VOICES, value)
+        }
+
+    var webDavSyncModels: Boolean
+        get() = webDavStorage.getBoolean(KEY_WEBDAV_SYNC_MODELS, true)
+        set(value) {
+            webDavStorage.putBoolean(KEY_WEBDAV_SYNC_MODELS, value)
         }
 
     var t2sCpuThreads: Int
@@ -118,11 +191,22 @@ class AppSettingsRepository(
 
     companion object {
         private const val PREFERENCES_NAME = "voicebox_settings"
+        private const val WEBDAV_PREFERENCES_NAME = "voicebox_webdav"
         private const val KEY_ACCELERATION_MODE = "acceleration_mode"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_API_ENABLED = "api_enabled"
         private const val KEY_API_PORT = "api_port"
         private const val KEY_API_BUSY_POLICY = "api_busy_policy"
+        private const val KEY_WEBDAV_ENABLED = "webdav_enabled"
+        private const val KEY_WEBDAV_CHECK_ON_LAUNCH = "webdav_check_on_launch"
+        private const val KEY_WEBDAV_URL = "webdav_url"
+        private const val KEY_WEBDAV_USERNAME = "webdav_username"
+        private const val KEY_WEBDAV_PASSWORD = "webdav_password"
+        private const val KEY_WEBDAV_PRIORITY = "webdav_priority"
+        private const val KEY_WEBDAV_SYNC_COMPONENTS = "webdav_sync_components"
+        private const val KEY_WEBDAV_SYNC_BASE_MODELS = "webdav_sync_base_models"
+        private const val KEY_WEBDAV_SYNC_VOICES = "webdav_sync_voices"
+        private const val KEY_WEBDAV_SYNC_MODELS = "webdav_sync_models"
         private const val KEY_T2S_CPU_THREADS = "t2s_cpu_threads"
         private const val KEY_VOCODER_CPU_THREADS = "vocoder_cpu_threads"
         private const val MIN_API_PORT = 1024
