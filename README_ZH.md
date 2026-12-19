@@ -71,6 +71,22 @@ VoiceBag 采用插件化后端架构，各模型的运行库与资源包均在�
 - **原生 QQ 语音条发送**：生成后可直接发送为 QQ 聊天中的原生可播放语音消息，而非普通音频附件。[查看 QQ 发送演示](https://github.com/Renakoni/VoiceBag/blob/main/.github/assets/demo-qq.mp4)
 - **本地 HTTP 服务**：内置轻量 `127.0.0.1` 接口，方便「阅读」等听书软件、Tasker 或其他客户端调度合成，电脑端也可经 ADB 端口转发调用。
 
+### OpenAI 兼容本地接口
+
+在 **设置 → 本地 API** 中启用服务后，VoiceBag 会在同一个本地端口提供 OpenAI 兼容的语音接口。接口使用应用内当前选中的音色，无需 API Key；默认端口为 `16580`，可在 **设置 → 本地 API** 中修改。
+
+```bash
+# 手机本机调用；电脑端先执行 adb forward tcp:16580 tcp:16580
+curl -X POST "http://127.0.0.1:16580/v1/audio/speech" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"tts-1","input":"你好，这是 VoiceBag。","voice":"alloy","response_format":"wav"}' \
+  --output speech.wav
+
+curl "http://127.0.0.1:16580/v1/audio/voices"
+```
+
+兼容路由为 `POST /v1/audio/speech`、`GET /v1/audio/voices` 和 `GET /v1/models`，同时提供 `/audio/speech`、`/audio/voices` 别名。传入的 `input` 会作为一次请求完整合成并返回 WAV 文件，不使用流式传输。`model` 和 `voice` 字段会被接受以兼容客户端，但实际使用 VoiceBag 当前选中的音色；`response_format` 会被接受，输出始终为 WAV；可选 `language` 字段会覆盖应用的输出语言。VoiceBag 每次仍只运行一个模型推理。默认情况下，合成进行中到达的请求会按先来先到排队等待，而不是立即返回 409；可在 **设置 → 本地 API → 忙时请求处理** 中选择“排队等待”或“立即拒绝（409）”。客户端断开后，排队中的请求会被取消。由于已安装的模型后端为单实例，没有提供并行推理模式。
+
 ## 演示
 
 https://github.com/user-attachments/assets/67a03ecb-e05f-4551-a5f9-5caa80f1a1ae

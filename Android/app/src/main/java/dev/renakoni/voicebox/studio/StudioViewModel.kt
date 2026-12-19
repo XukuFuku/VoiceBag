@@ -56,6 +56,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.renakoni.voicebox.AppSettingsRepository
 import dev.renakoni.voicebox.AppSettingsRepository.AccelerationMode
+import dev.renakoni.voicebox.AppSettingsRepository.ApiBusyPolicy
 import dev.renakoni.voicebox.gptResourceStatus
 import dev.renakoni.voicebox.BackendServiceListener
 import dev.renakoni.voicebox.BackendServiceState
@@ -245,6 +246,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     var theme by mutableStateOf(settings.themeMode); private set
     var apiEnabled by mutableStateOf(settings.apiEnabled); private set
     var apiPort by mutableStateOf(settings.apiPort.toString()); private set
+    var apiBusyPolicy by mutableStateOf(settings.apiBusyPolicy); private set
     var apiPortError by mutableStateOf<UiText?>(null); private set
 
     val audio = AudioPreview(app, { preview = it }, { notify(UiText(R.string.audio_play_failed)) })
@@ -1565,6 +1567,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         apiEnabled = enabled
         settings.apiEnabled = enabled
         ContextCompat.startForegroundService(app, VoiceBoxBackendService.serviceIntent(app))
+    }
+    fun changeApiBusyPolicy(policy: ApiBusyPolicy) {
+        if (apiBusyPolicy == policy) return
+        apiBusyPolicy = policy
+        settings.apiBusyPolicy = policy
     }
     fun editPort(value: String) { apiPort = value; apiPortError = null }
     fun applyPort() {

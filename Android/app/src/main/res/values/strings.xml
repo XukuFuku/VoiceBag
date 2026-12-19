@@ -408,6 +408,11 @@
     <string name="local_api_description">Use the current voice through the HTTP API at 127.0.0.1.</string>
     <string name="port">Port</string>
     <string name="save_port">Save port</string>
+    <string name="api_busy_policy">When busy</string>
+    <string name="api_busy_policy_queue">Queue and wait</string>
+    <string name="api_busy_policy_reject">Reject (409)</string>
+    <string name="api_busy_policy_queue_detail">Wait for the current synthesis instead of returning 409. Requests are synthesized one at a time, in arrival order; useful for DSH Go and other clients that send sentences ahead.</string>
+    <string name="api_busy_policy_reject_detail">Return HTTP 409 immediately while another synthesis is running (previous behavior).</string>
     <string name="audio_play_failed">Could not play this audio. Check the file or try again later.</string>
     <string name="recording_interrupted">Recording was interrupted. Try again.</string>
     <string name="generation_empty">No speech was generated. Check the reference transcript or try different text.</string>

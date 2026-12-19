@@ -151,6 +151,9 @@ class VoiceBoxBackendService : Service() {
 
                 override fun cancel(requestId: String): Boolean = cancelGeneration(requestId)
             },
+            queueWhenBusy = {
+                settingsRepository.apiBusyPolicy == AppSettingsRepository.ApiBusyPolicy.QUEUE
+            },
         )
         worker.execute {
             modelRepository.providers.forEach { provider ->

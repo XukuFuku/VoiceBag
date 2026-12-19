@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.renakoni.voicebox.AppSettingsRepository.ApiBusyPolicy
 import dev.renakoni.voicebox.AppSettingsRepository.ThemeMode
 import dev.renakoni.voicebox.R
 import dev.renakoni.voicebox.core.DeviceFacts
@@ -97,6 +98,7 @@ internal fun SettingsPage(vm: StudioViewModel, openAbout: () -> Unit, openProjec
                             Text(error.resolve(resources))
                         }) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
+                    ApiBusyPolicySetting(vm.apiBusyPolicy, vm::changeApiBusyPolicy)
                 }
             }
         }
@@ -107,6 +109,52 @@ private val ThemeMode.label get() = when (this) {
     ThemeMode.SYSTEM -> R.string.theme_system
     ThemeMode.LIGHT -> R.string.theme_light
     ThemeMode.DARK -> R.string.theme_dark
+}
+
+private val ApiBusyPolicy.label: Int
+    get() = when (this) {
+        ApiBusyPolicy.QUEUE -> R.string.api_busy_policy_queue
+        ApiBusyPolicy.REJECT -> R.string.api_busy_policy_reject
+    }
+
+private val ApiBusyPolicy.detail: Int
+    get() = when (this) {
+        ApiBusyPolicy.QUEUE -> R.string.api_busy_policy_queue_detail
+        ApiBusyPolicy.REJECT -> R.string.api_busy_policy_reject_detail
+    }
+
+@Composable
+private fun ApiBusyPolicySetting(policy: ApiBusyPolicy, onSelect: (ApiBusyPolicy) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { expanded = true }.heightIn(min = 56.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.api_busy_policy), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(policy.detail), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(policy.label), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.ArrowDropDown, null, Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(expanded, { expanded = false }, shape = MaterialTheme.shapes.medium) {
+                ApiBusyPolicy.entries.forEach { option ->
+                    DropdownMenuItem(text = { Text(stringResource(option.label)) }, onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }, modifier = Modifier.semantics { selected = policy == option },
+                        trailingIcon = {
+                            if (policy == option) Icon(Icons.Default.Check, null, Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                        })
+                }
+            }
+        }
+    }
 }
 
 @Composable

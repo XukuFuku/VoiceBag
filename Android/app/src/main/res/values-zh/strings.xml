@@ -397,6 +397,11 @@
     <string name="local_api_description">通过 127.0.0.1 上的 HTTP 接口使用当前音色。</string>
     <string name="port">端口</string>
     <string name="save_port">保存端口</string>
+    <string name="api_busy_policy">忙时请求处理</string>
+    <string name="api_busy_policy_queue">排队等待</string>
+    <string name="api_busy_policy_reject">立即拒绝（409）</string>
+    <string name="api_busy_policy_queue_detail">忙时等待当前合成结束，而不是返回 409。请求按到达顺序逐个合成；适合 DSH Go 等会提前发送多句的客户端。</string>
+    <string name="api_busy_policy_reject_detail">已有合成任务时立即返回 HTTP 409（旧行为）。</string>
     <string name="audio_play_failed">暂时无法播放，请检查音频或稍后重试。</string>
     <string name="recording_interrupted">录音中断，请重试。</string>
     <string name="generation_empty">这次没有生成有效语音，请检查参考原文，或换一段文字再试。</string>

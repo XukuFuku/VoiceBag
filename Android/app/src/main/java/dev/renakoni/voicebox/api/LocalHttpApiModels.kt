@@ -54,6 +54,11 @@ internal data class InferPayload(
     val auxiliaryReferenceAudioPaths: List<String> = emptyList(),
 )
 
+internal data class OpenAiSpeechPayload(
+    val input: String,
+    val language: String = "",
+)
+
 internal fun BackendServiceState.toJsonString(): String =
     jsonObject(
         "requestId" to requestId,
@@ -117,6 +122,17 @@ internal fun parseInferPayload(body: String): InferPayload {
         auxiliaryReferenceAudioPaths = parseReferencePathList(parsed["auxReferenceAudioPaths"]),
     )
 }
+
+internal fun parseOpenAiSpeechPayload(body: String): OpenAiSpeechPayload {
+    val parsed = parseJsonObject(body.ifBlank { "{}" })
+    val input = (parsed["input"] as? String)?.trim().orEmpty()
+    require(input.isNotEmpty()) { "input is required." }
+    val language = (parsed["language"] as? String)?.trim().orEmpty()
+    return OpenAiSpeechPayload(input = input, language = language)
+}
+
+internal fun parseApiErrorMessage(body: String): String? =
+    runCatching { parseJsonObject(body)["error"] as? String }.getOrNull()?.takeIf { it.isNotBlank() }
 
 internal fun jsonObject(vararg entries: Pair<String, Any?>): String =
     entries.joinToString(

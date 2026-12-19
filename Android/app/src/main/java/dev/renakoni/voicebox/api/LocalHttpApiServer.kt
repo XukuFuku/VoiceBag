@@ -5,6 +5,7 @@ import dev.renakoni.voicebox.BackendServiceState
 import dev.renakoni.voicebox.requiresPairedReference
 import dev.renakoni.voicebox.bridge.CharacterModel
 import dev.renakoni.voicebox.bridge.ExecutionBackend
+import dev.renakoni.voicebox.bridge.GenerationContext
 import dev.renakoni.voicebox.bridge.GenerationRequest
 import dev.renakoni.voicebox.bridge.ReferenceInput
 import dev.renakoni.voicebox.core.ReferenceLanguage
@@ -18,6 +19,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -25,10 +27,12 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 
 class LocalHttpApiServer(
     private val bridge: Bridge,
+    private val queueWhenBusy: () -> Boolean = { false },
 ) {
     interface Bridge {
         fun currentState(): BackendServiceState
@@ -51,6 +55,7 @@ class LocalHttpApiServer(
 
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     private var requestExecutor: ExecutorService? = null
+    private val inferenceQueue = ReentrantLock(true)
 
     @Synchronized
     fun start(port: Int) {
@@ -71,7 +76,7 @@ class LocalHttpApiServer(
             serverSocket = socket
             socket.reuseAddress = true
             socket.bind(InetSocketAddress(InetAddress.getByName(LOOPBACK_ADDRESS), port))
-            val executor = ThreadPoolExecutor(0, 4, 60L, TimeUnit.SECONDS, SynchronousQueue())
+            val executor = ThreadPoolExecutor(0, MAX_HTTP_THREADS, 60L, TimeUnit.SECONDS, SynchronousQueue())
             requestExecutor = executor
             updateStatus(ApiServerStatus(running = true, port = port))
             thread(
@@ -147,17 +152,77 @@ class LocalHttpApiServer(
                 writeResponse(client, HttpResponse(400, errorJson(error.message ?: "Bad request.")))
                 return
             }
+            val control = if (request.path in INFERENCE_PATHS) ApiRequestControl() else null
+            if (control != null) startClientMonitor(client, control)
             val response = try {
-                route(request.method, request.path, request.body, request.queryParams)
-            } catch (error: Exception) {
-                Log.w("VoiceBoxLocalHttpApi", "Request failed", error)
-                HttpResponse(500, errorJson(error.message ?: "Request failed."))
+                try {
+                    route(request.method, request.path, request.body, request.queryParams, control)
+                } catch (error: Exception) {
+                    Log.w("VoiceBoxLocalHttpApi", "Request failed", error)
+                    HttpResponse(500, errorJson(error.message ?: "Request failed."))
+                }
+            } finally {
+                control?.stop()
             }
             writeResponse(client, response)
         }
     }
 
-    internal fun route(method: String, path: String, body: String = "", queryParams: Map<String, String> = emptyMap()): HttpResponse =
+    private fun startClientMonitor(socket: Socket, control: ApiRequestControl) {
+        try {
+            socket.soTimeout = CLIENT_POLL_TIMEOUT_MS
+            val input = socket.getInputStream()
+            thread(start = true, isDaemon = true, name = "VoiceBoxApiClientMonitor") {
+                var disconnected = false
+                while (!control.stopped) {
+                    val value = try {
+                        input.read()
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    } catch (_: IOException) {
+                        disconnected = true
+                        break
+                    }
+                    if (value < 0) {
+                        disconnected = true
+                        break
+                    }
+                    // Unexpected bytes belong to the request protocol; leave the stream alone.
+                    break
+                }
+                if (disconnected && !control.stopped) {
+                    control.markClosed()
+                    bridge.cancel(control.context.requestId)
+                }
+            }
+        } catch (_: IOException) {
+            control.markClosed()
+            bridge.cancel(control.context.requestId)
+        }
+    }
+
+    internal class ApiRequestControl {
+        val context = GenerationContext()
+        @Volatile var stopped = false
+        val cancelled get() = context.cancellationReason != null
+
+        fun markClosed() {
+            stopped = true
+            context.cancel("CLIENT_CLOSED")
+        }
+
+        fun stop() {
+            stopped = true
+        }
+    }
+
+    internal fun route(
+        method: String,
+        path: String,
+        body: String = "",
+        queryParams: Map<String, String> = emptyMap(),
+        control: ApiRequestControl? = null,
+    ): HttpResponse =
         when {
             method == "GET" && path == "/health" -> HttpResponse(
                 200,
@@ -192,8 +257,12 @@ class LocalHttpApiServer(
                 ),
             )
 
-            method == "GET" && path == "/infer" -> inferGet(queryParams)
-            method == "POST" && path == "/infer" -> infer(body)
+            method == "GET" && path == "/v1/models" -> openAiModels()
+            method == "GET" && (path == "/v1/audio/voices" || path == "/audio/voices") -> openAiVoices()
+            method == "POST" && (path == "/v1/audio/speech" || path == "/audio/speech") -> openAiSpeech(body, control)
+
+            method == "GET" && path == "/infer" -> inferGet(queryParams, control)
+            method == "POST" && path == "/infer" -> infer(body, control)
             method == "POST" && path == "/cancel" -> {
                 val requestId = queryParams["requestId"]
                 when {
@@ -206,14 +275,90 @@ class LocalHttpApiServer(
             else -> HttpResponse(404, errorJson("Route not found."))
         }
 
-    private fun infer(body: String): HttpResponse {
+    private fun openAiSpeech(body: String, control: ApiRequestControl?): HttpResponse {
+        val payload = runCatching { parseOpenAiSpeechPayload(body) }.getOrElse {
+            return openAiError(400, it.message ?: "Invalid JSON body.", "invalid_request_error")
+        }
+        if (bridge.activeDefaults() == null) {
+            return openAiError(400, "No active voice is selected in VoiceBag.", "invalid_request_error")
+        }
+        val params = buildMap {
+            put("text", payload.input)
+            if (payload.language.isNotBlank()) put("language", payload.language)
+        }
+        val response = inferGet(params, control)
+        if (response.audioFile != null) return response
+        val message = parseApiErrorMessage(response.body) ?: response.body.ifBlank { "Request failed." }
+        return openAiError(
+            response.statusCode,
+            message,
+            if (response.statusCode >= 500) "server_error" else "invalid_request_error",
+            code = when (response.statusCode) {
+                409 -> "busy"
+                504 -> "timeout"
+                else -> null
+            },
+        )
+    }
+
+    private fun openAiVoices(): HttpResponse {
+        val voice = jsonObject(
+            "id" to "voicebag",
+            "name" to "VoiceBag (current voice)",
+            "lang" to "mul",
+        )
+        return HttpResponse(
+            200,
+            jsonObject(
+                "object" to "list",
+                "voices" to RawJson("[$voice]"),
+            ),
+        )
+    }
+
+    private fun openAiModels(): HttpResponse {
+        val model = jsonObject(
+            "id" to "voicebag",
+            "object" to "model",
+            "created" to 0,
+            "owned_by" to "local",
+        )
+        return HttpResponse(
+            200,
+            jsonObject(
+                "object" to "list",
+                "data" to RawJson("[$model]"),
+            ),
+        )
+    }
+
+    private fun openAiError(
+        statusCode: Int,
+        message: String,
+        type: String,
+        code: String? = null,
+    ): HttpResponse = HttpResponse(
+        statusCode,
+        jsonObject(
+            "error" to RawJson(
+                jsonObject(
+                    "message" to message,
+                    "type" to type,
+                    "param" to null,
+                    "code" to code,
+                ),
+            ),
+        ),
+    )
+
+    private fun infer(body: String, control: ApiRequestControl?): HttpResponse {
         val payload = runCatching { parseInferPayload(body) }.getOrElse {
             return HttpResponse(400, errorJson(it.message ?: "Invalid JSON body."))
         }
-        return inferWithPayload(payload)
+        return inferWithPayload(payload, control = control)
     }
 
-    private fun inferGet(params: Map<String, String>): HttpResponse {
+    private fun inferGet(params: Map<String, String>, control: ApiRequestControl?): HttpResponse {
         val defaults = bridge.activeDefaults()
         val explicitModel = params.keys.any { it == "modelId" || it == "variant" || it == "backendId" }
         val payload = InferPayload(
@@ -230,12 +375,13 @@ class LocalHttpApiServer(
             auxiliaryReferenceAudioPaths = params["auxReferenceAudioPaths"]?.split('|')?.map(String::trim)?.filter(String::isNotBlank).orEmpty(),
         )
         return inferWithPayload(payload, defaults, useVoiceDefaults = true, useDefaultAuxiliary = "auxReferenceAudioPaths" !in params,
-            explicitAudio = "referenceAudioPath" in params, explicitTranscript = "referenceText" in params)
+            explicitAudio = "referenceAudioPath" in params, explicitTranscript = "referenceText" in params, control = control)
     }
 
     private fun inferWithPayload(input: InferPayload, defaults: ActiveDefaults? = bridge.activeDefaults(),
         useVoiceDefaults: Boolean = false, useDefaultAuxiliary: Boolean = false,
-        explicitAudio: Boolean = false, explicitTranscript: Boolean = false): HttpResponse {
+        explicitAudio: Boolean = false, explicitTranscript: Boolean = false,
+        control: ApiRequestControl? = null): HttpResponse {
         val matches = bridge.availableModels().filter {
             it.id == input.modelId && (input.backendId == null || it.ref.backendId == input.backendId) &&
                 (input.variant == null || it.ref.variant == input.variant)
@@ -293,31 +439,75 @@ class LocalHttpApiServer(
             return HttpResponse(400, errorJson(error))
         }
 
-        val result = bridge.inferBlocking(
-            backend = backend,
-            request = GenerationRequest(
-                characterModel = model,
-                language = payload.language,
-                promptLanguage = payload.promptLanguage.takeIf { usesReference }.orEmpty(),
-                synthesisText = payload.text,
-                referenceAudioPath = payload.referenceAudioPath.takeIf { usesReference }.orEmpty(),
-                referenceText = payload.referenceText.takeIf { usesReference }.orEmpty(),
-                auxiliaryReferenceAudioPaths = payload.auxiliaryReferenceAudioPaths,
-                options = options,
-            ),
-            timeoutMs = if (model.ref.backendId == "omnivoice") OMNIVOICE_INFER_TIMEOUT_MS else INFER_TIMEOUT_MS,
-        )
-        return when (result) {
-            is InferResult.Success -> HttpResponse(200, "", "audio/wav", result.outputFile)
-            is InferResult.Error -> HttpResponse(
-                if (result.code == "OMNIVOICE_INVALID_REQUEST") 400 else 500,
-                errorJson(result.message, result.code),
-            )
-            InferResult.BackendUnavailable -> HttpResponse(400, errorJson("Backend is not enabled."))
-            InferResult.Busy -> HttpResponse(409, errorJson("Inference is already running."))
-            InferResult.Timeout -> HttpResponse(504, errorJson("Inference timed out.", "TIMEOUT"))
+        return inferQueued(backend, model, payload, usesReference, options, control)
+    }
+
+    private fun inferQueued(
+        backend: ExecutionBackend,
+        model: CharacterModel,
+        payload: InferPayload,
+        usesReference: Boolean,
+        options: Map<String, String>,
+        control: ApiRequestControl?,
+    ): HttpResponse {
+        val queue = queueWhenBusy()
+        val timeoutMs = if (model.ref.backendId == "omnivoice") OMNIVOICE_INFER_TIMEOUT_MS else INFER_TIMEOUT_MS
+        val context = control?.context ?: GenerationContext()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_QUEUE_WAIT_MS)
+        var locked = false
+        try {
+            if (queue) {
+                while (!inferenceQueue.tryLock(QUEUE_RETRY_MS, TimeUnit.MILLISECONDS)) {
+                    if (control?.cancelled == true) return clientCancelled()
+                    if (System.nanoTime() >= deadline) return queueTimeout()
+                }
+                locked = true
+            }
+            while (true) {
+                if (control?.cancelled == true) return clientCancelled()
+                val result = bridge.inferBlocking(
+                    backend = backend,
+                    request = GenerationRequest(
+                        characterModel = model,
+                        language = payload.language,
+                        promptLanguage = payload.promptLanguage.takeIf { usesReference }.orEmpty(),
+                        synthesisText = payload.text,
+                        referenceAudioPath = payload.referenceAudioPath.takeIf { usesReference }.orEmpty(),
+                        referenceText = payload.referenceText.takeIf { usesReference }.orEmpty(),
+                        auxiliaryReferenceAudioPaths = payload.auxiliaryReferenceAudioPaths,
+                        context = context,
+                        options = options,
+                    ),
+                    timeoutMs = timeoutMs,
+                )
+                if (result !is InferResult.Busy) return inferResultResponse(result)
+                if (control?.cancelled == true) return clientCancelled()
+                if (!queue) return HttpResponse(409, errorJson("Inference is already running."))
+                if (System.nanoTime() >= deadline) return queueTimeout()
+                Thread.sleep(QUEUE_RETRY_MS)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return HttpResponse(500, errorJson("Request interrupted.", "CANCELLED"))
+        } finally {
+            if (locked) inferenceQueue.unlock()
         }
     }
+
+    private fun inferResultResponse(result: InferResult): HttpResponse = when (result) {
+        is InferResult.Success -> HttpResponse(200, "", "audio/wav", result.outputFile)
+        is InferResult.Error -> HttpResponse(
+            if (result.code == "OMNIVOICE_INVALID_REQUEST") 400 else 500,
+            errorJson(result.message, result.code),
+        )
+        InferResult.BackendUnavailable -> HttpResponse(400, errorJson("Backend is not enabled."))
+        InferResult.Busy -> HttpResponse(409, errorJson("Inference is already running."))
+        InferResult.Timeout -> HttpResponse(504, errorJson("Inference timed out.", "TIMEOUT"))
+    }
+
+    private fun clientCancelled(): HttpResponse = HttpResponse(500, errorJson("Client disconnected.", "CLIENT_CLOSED"))
+
+    private fun queueTimeout(): HttpResponse = HttpResponse(504, errorJson("Timed out waiting for inference.", "TIMEOUT"))
 
     private fun validateAuxiliaryReferencePaths(
         paths: List<String>,
@@ -485,6 +675,11 @@ class LocalHttpApiServer(
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
         private const val MIN_API_PORT = 1024
         private const val MAX_API_PORT = 65535
+        private const val MAX_HTTP_THREADS = 32
+        private const val CLIENT_POLL_TIMEOUT_MS = 250
+        private const val QUEUE_RETRY_MS = 100L
+        private const val MAX_QUEUE_WAIT_MS = 300_000L
+        private val INFERENCE_PATHS = setOf("/infer", "/v1/audio/speech", "/audio/speech")
         // The first V5 request can spend several minutes compiling its NPU contexts.
         private const val INFER_TIMEOUT_MS = 600_000L
         private const val OMNIVOICE_INFER_TIMEOUT_MS = 1_800_000L

@@ -149,4 +149,5 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0-alpha24")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.core:core-ktx:1.19.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -71,6 +71,22 @@ VoiceBag uses a modular backend architecture. Each model runtime and resource pa
 - **Native QQ voice messages**: Send generated audio as native, tap-to-play QQ voice messages rather than plain audio attachments. [Watch QQ demo](https://github.com/Renakoni/VoiceBag/blob/main/.github/assets/demo-qq.mp4)
 - **Local HTTP API**: Lightweight `127.0.0.1` server for audiobook readers, Tasker, or other clients, with desktop access via ADB port forwarding.
 
+### OpenAI-compatible local API
+
+When **Settings → Local API** is enabled, VoiceBag also serves an OpenAI-compatible speech endpoint on the same local port. It uses the voice currently selected in the app and needs no API key. The default port is `16580`; change it under **Settings → Local API** if needed.
+
+```bash
+# From the phone (or from a desktop after: adb forward tcp:16580 tcp:16580)
+curl -X POST "http://127.0.0.1:16580/v1/audio/speech" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"tts-1","input":"Hello from VoiceBag.","voice":"alloy","response_format":"wav"}' \
+  --output speech.wav
+
+curl "http://127.0.0.1:16580/v1/audio/voices"
+```
+
+The compatible routes are `POST /v1/audio/speech`, `GET /v1/audio/voices`, and `GET /v1/models` (the `/audio/speech` and `/audio/voices` aliases are also available). `input` is synthesized as one request and returned as a complete WAV file; streaming is not used. `model` and `voice` are accepted for client compatibility, but VoiceBag uses the active voice selected in the app. `response_format` is accepted, and audio is always WAV. An optional `language` field overrides the app's output language. VoiceBag still runs one model inference at a time. By default, requests that arrive while a synthesis is running wait in a FIFO queue instead of returning 409; under **Settings → Local API → When busy** you can choose between queueing and rejecting immediately. Queued requests are cancelled when the client disconnects. There is no parallel inference mode because the installed model backend is single-instance.
+
 ## Demo
 
 https://github.com/user-attachments/assets/67a03ecb-e05f-4551-a5f9-5caa80f1a1ae

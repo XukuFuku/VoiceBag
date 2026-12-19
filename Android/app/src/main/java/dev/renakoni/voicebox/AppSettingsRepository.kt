@@ -30,6 +30,11 @@ class AppSettingsRepository(
         DARK("dark"),
     }
 
+    enum class ApiBusyPolicy(val storageValue: String) {
+        QUEUE("queue"),
+        REJECT("reject"),
+    }
+
     interface Storage {
         fun getString(key: String, defaultValue: String): String
         fun getBoolean(key: String, defaultValue: Boolean): Boolean
@@ -61,6 +66,14 @@ class AppSettingsRepository(
         get() = storage.getInt(KEY_API_PORT, DEFAULT_API_PORT).coerceIn(MIN_API_PORT, MAX_API_PORT)
         set(value) {
             storage.putInt(KEY_API_PORT, value.coerceIn(MIN_API_PORT, MAX_API_PORT))
+        }
+
+    var apiBusyPolicy: ApiBusyPolicy
+        get() = ApiBusyPolicy.entries.firstOrNull {
+            it.storageValue == storage.getString(KEY_API_BUSY_POLICY, ApiBusyPolicy.QUEUE.storageValue)
+        } ?: ApiBusyPolicy.QUEUE
+        set(value) {
+            storage.putString(KEY_API_BUSY_POLICY, value.storageValue)
         }
 
     var t2sCpuThreads: Int
@@ -109,6 +122,7 @@ class AppSettingsRepository(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_API_ENABLED = "api_enabled"
         private const val KEY_API_PORT = "api_port"
+        private const val KEY_API_BUSY_POLICY = "api_busy_policy"
         private const val KEY_T2S_CPU_THREADS = "t2s_cpu_threads"
         private const val KEY_VOCODER_CPU_THREADS = "vocoder_cpu_threads"
         private const val MIN_API_PORT = 1024
