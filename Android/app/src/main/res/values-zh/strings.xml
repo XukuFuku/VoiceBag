@@ -396,11 +396,13 @@
     <string name="local_api">本地 API</string>
     <string name="local_api_description">通过 HTTP 接口使用当前音色。</string>
     <string name="local_api_allow_lan">允许局域网访问</string>
-    <string name="local_api_allow_lan_help">开启后，同一局域网内的设备可通过本机 IP 和端口访问（当前本机 IPv4：%1$s）。关闭时仅本机 127.0.0.1 可访问。可在下方设置 API 密钥；留空则不校验，填写后所有 API 请求都需要携带该密钥。</string>
+    <string name="local_api_allow_lan_help">开启后，同一局域网设备可通过本机 IP 与端口访问（%1$s）。</string>
     <string name="local_api_allow_lan_no_ip">未检测到</string>
     <string name="local_api_key">API 密钥</string>
     <string name="local_api_key_hint">留空则不启用</string>
-    <string name="local_api_key_help">填写后，所有 API 请求都必须在请求头中携带该密钥（Authorization: Bearer 或 X-API-Key）。留空则不启用。密钥只保存在本机，且仅在开启局域网访问时生效。</string>
+    <string name="local_api_key_help">填写后，所有局域网 API 请求都需要携带该密钥。</string>
+    <string name="show_api_key">显示 API 密钥</string>
+    <string name="hide_api_key">隐藏 API 密钥</string>
     <string name="port">端口</string>
     <string name="save_port">保存端口</string>
     <string name="api_busy_policy">忙时请求处理</string>

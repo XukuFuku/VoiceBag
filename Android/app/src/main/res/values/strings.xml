@@ -407,11 +407,13 @@
     <string name="local_api">Local API</string>
     <string name="local_api_description">Use the current voice through the HTTP API.</string>
     <string name="local_api_allow_lan">Allow LAN access</string>
-    <string name="local_api_allow_lan_help">When enabled, other devices on the same network can reach this API via this device\'s IP and port (current IPv4: %1$s). When disabled, only 127.0.0.1 on this device can connect. You can set an API key below; leave it empty to disable authentication, or fill it to require the key on all API requests.</string>
+    <string name="local_api_allow_lan_help">When enabled, devices on the same LAN can reach this API via this device\'s IP and port (%1$s).</string>
     <string name="local_api_allow_lan_no_ip">not detected</string>
     <string name="local_api_key">API key</string>
     <string name="local_api_key_hint">Leave empty to disable</string>
-    <string name="local_api_key_help">When set, every API request must include this key in the Authorization: Bearer header (or the X-API-Key header). Leave it empty to disable authentication. The key is stored only on this device and applies only while LAN access is enabled.</string>
+    <string name="local_api_key_help">When set, all LAN API requests must include this key.</string>
+    <string name="show_api_key">Show API key</string>
+    <string name="hide_api_key">Hide API key</string>
     <string name="port">Port</string>
     <string name="save_port">Save port</string>
     <string name="api_busy_policy">When busy</string>

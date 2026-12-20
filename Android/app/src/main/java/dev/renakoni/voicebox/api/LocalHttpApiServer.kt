@@ -21,7 +21,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -163,7 +162,7 @@ class LocalHttpApiServer(
                 writeResponse(client, HttpResponse(400, errorJson(error.message ?: "Bad request.")))
                 return
             }
-            if (!isAuthorized(request)) {
+            if (!isAuthorizedApiRequest(client.inetAddress, request.headers, requiredApiKey())) {
                 writeResponse(client, unauthorizedResponse(request.path))
                 return
             }
@@ -181,23 +180,6 @@ class LocalHttpApiServer(
             }
             writeResponse(client, response)
         }
-    }
-
-    private fun isAuthorized(request: ParsedRequest): Boolean {
-        val expected = requiredApiKey().trim()
-        if (expected.isEmpty()) return true
-        val authorization = request.headers["authorization"]?.trim()
-        val bearer = authorization
-            ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }
-            ?.substring(7)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        val provided = bearer ?: request.headers["x-api-key"]?.trim().orEmpty()
-        if (provided.isEmpty()) return false
-        return MessageDigest.isEqual(
-            provided.toByteArray(StandardCharsets.UTF_8),
-            expected.toByteArray(StandardCharsets.UTF_8),
-        )
     }
 
     private fun unauthorizedResponse(path: String): HttpResponse {

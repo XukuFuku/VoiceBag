@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.renakoni.voicebox.AppSettingsRepository.ApiBusyPolicy
@@ -158,6 +160,7 @@ private val ApiBusyPolicy.detail: Int
 
 @Composable
 private fun ApiKeySetting(apiKey: String, onEdit: (String) -> Unit) {
+    var showKey by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         SettingTitleWithHelp(
             title = stringResource(R.string.local_api_key),
@@ -169,8 +172,17 @@ private fun ApiKeySetting(apiKey: String, onEdit: (String) -> Unit) {
             onValueChange = onEdit,
             placeholder = { Text(stringResource(R.string.local_api_key_hint)) },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { showKey = !showKey }) {
+                    Icon(
+                        painter = painterResource(if (showKey) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                        contentDescription = stringResource(if (showKey) R.string.hide_api_key else R.string.show_api_key),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
         )

@@ -202,47 +202,20 @@ class LocalHttpApiServerTest {
     }
 
     @Test
-    fun apiKeyRequiresMatchingBearerOrApiKeyHeader() {
+    fun loopbackRequestsNeverRequireApiKey() {
         val port = freePort()
         val server = LocalHttpApiServer(
             RecordingBridge(model, defaults, InferResult.Success(audioFile, 0)),
             requiredApiKey = { "secret-key" },
         )
-        server.start(port)
         try {
-            val unauthorized = get(port, "/v1/models")
-            assertEquals(401, unauthorized.first)
-            assertTrue(unauthorized.second.contains("invalid_api_key"))
-            assertEquals(401, get(port, "/v1/models", mapOf("Authorization" to "Bearer wrong")).first)
-            assertEquals(401, get(port, "/v1/models", mapOf("Authorization" to "Basic secret-key")).first)
-            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "Bearer secret-key")).first)
-            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "bearer secret-key")).first)
-            assertEquals(200, get(port, "/v1/models", mapOf("X-API-Key" to "secret-key")).first)
-            assertEquals(401, get(port, "/health").first)
-            assertEquals(200, get(port, "/health", mapOf("X-API-Key" to "secret-key")).first)
-            assertEquals(401, postSpeech(port, "hello"))
-            assertEquals(200, postSpeech(port, "hello", mapOf("Authorization" to "Bearer secret-key")))
-        } finally {
-            server.stop()
-        }
-    }
+            server.start(port)
+            assertEquals(200, get(port, "/v1/models").first)
 
-    @Test
-    fun blankApiKeyDisablesAuthenticationAndChangesApplyImmediately() {
-        val port = freePort()
-        var key = "   "
-        val server = LocalHttpApiServer(
-            RecordingBridge(model, defaults, InferResult.Success(audioFile, 0)),
-            requiredApiKey = { key },
-        )
-        server.start(port)
-        try {
+            server.start(port, allowLan = true)
             assertEquals(200, get(port, "/v1/models").first)
-            key = "secret-key"
-            assertEquals(401, get(port, "/v1/models").first)
-            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "Bearer secret-key")).first)
-            key = ""
-            assertEquals(200, get(port, "/v1/models").first)
+            assertEquals(200, get(port, "/health").first)
+            assertEquals(200, postSpeech(port, "hello"))
         } finally {
             server.stop()
         }
