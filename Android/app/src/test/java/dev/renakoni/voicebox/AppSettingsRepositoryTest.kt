@@ -1,5 +1,6 @@
 package dev.renakoni.voicebox
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,5 +43,27 @@ class AppSettingsRepositoryTest {
 
         settings.apiAllowLan = false
         assertFalse(settings.apiAllowLan)
+    }
+
+    @Test
+    fun apiKeyIsOnlyEffectiveWhileLanAccessIsEnabled() {
+        val storage = FakeStorage()
+        val settings = AppSettingsRepository(storage)
+        assertEquals("", settings.apiKey)
+        assertEquals("", settings.effectiveApiKey)
+
+        settings.apiKey = "  secret-key  "
+        assertEquals("  secret-key  ", settings.apiKey)
+        assertEquals("", settings.effectiveApiKey)
+
+        settings.apiAllowLan = true
+        assertEquals("secret-key", settings.effectiveApiKey)
+
+        val reloaded = AppSettingsRepository(storage)
+        assertEquals("  secret-key  ", reloaded.apiKey)
+        assertEquals("secret-key", reloaded.effectiveApiKey)
+
+        reloaded.apiKey = "   "
+        assertEquals("", reloaded.effectiveApiKey)
     }
 }

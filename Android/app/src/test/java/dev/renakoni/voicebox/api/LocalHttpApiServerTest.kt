@@ -201,14 +201,62 @@ class LocalHttpApiServerTest {
         }
     }
 
+    @Test
+    fun apiKeyRequiresMatchingBearerOrApiKeyHeader() {
+        val port = freePort()
+        val server = LocalHttpApiServer(
+            RecordingBridge(model, defaults, InferResult.Success(audioFile, 0)),
+            requiredApiKey = { "secret-key" },
+        )
+        server.start(port)
+        try {
+            val unauthorized = get(port, "/v1/models")
+            assertEquals(401, unauthorized.first)
+            assertTrue(unauthorized.second.contains("invalid_api_key"))
+            assertEquals(401, get(port, "/v1/models", mapOf("Authorization" to "Bearer wrong")).first)
+            assertEquals(401, get(port, "/v1/models", mapOf("Authorization" to "Basic secret-key")).first)
+            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "Bearer secret-key")).first)
+            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "bearer secret-key")).first)
+            assertEquals(200, get(port, "/v1/models", mapOf("X-API-Key" to "secret-key")).first)
+            assertEquals(401, get(port, "/health").first)
+            assertEquals(200, get(port, "/health", mapOf("X-API-Key" to "secret-key")).first)
+            assertEquals(401, postSpeech(port, "hello"))
+            assertEquals(200, postSpeech(port, "hello", mapOf("Authorization" to "Bearer secret-key")))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun blankApiKeyDisablesAuthenticationAndChangesApplyImmediately() {
+        val port = freePort()
+        var key = "   "
+        val server = LocalHttpApiServer(
+            RecordingBridge(model, defaults, InferResult.Success(audioFile, 0)),
+            requiredApiKey = { key },
+        )
+        server.start(port)
+        try {
+            assertEquals(200, get(port, "/v1/models").first)
+            key = "secret-key"
+            assertEquals(401, get(port, "/v1/models").first)
+            assertEquals(200, get(port, "/v1/models", mapOf("Authorization" to "Bearer secret-key")).first)
+            key = ""
+            assertEquals(200, get(port, "/v1/models").first)
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun server(active: ActiveDefaults? = defaults): LocalHttpApiServer = LocalHttpApiServer(
         RecordingBridge(model, active, InferResult.Success(audioFile, 0)),
     )
 
-    private fun get(port: Int, path: String): Pair<Int, String> {
+    private fun get(port: Int, path: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
         val connection = URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection
         connection.connectTimeout = 3_000
         connection.readTimeout = 3_000
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         return try {
             val code = connection.responseCode
             val body = (connection.errorStream ?: connection.inputStream).use {
@@ -235,13 +283,14 @@ class LocalHttpApiServerTest {
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
-    private fun postSpeech(port: Int, input: String): Int {
+    private fun postSpeech(port: Int, input: String, headers: Map<String, String> = emptyMap()): Int {
         val connection = URL("http://127.0.0.1:$port/v1/audio/speech").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.doOutput = true
         connection.connectTimeout = 3_000
         connection.readTimeout = 15_000
         connection.setRequestProperty("Content-Type", "application/json")
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         connection.outputStream.use { it.write("""{"input":"$input"}""".toByteArray()) }
         return try {
             connection.responseCode

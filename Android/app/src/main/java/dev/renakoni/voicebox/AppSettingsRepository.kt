@@ -75,6 +75,15 @@ class AppSettingsRepository(
             storage.putBoolean(KEY_API_ALLOW_LAN, value)
         }
 
+    var apiKey: String
+        get() = storage.getString(KEY_API_KEY, "")
+        set(value) {
+            storage.putString(KEY_API_KEY, value)
+        }
+
+    val effectiveApiKey: String
+        get() = if (apiAllowLan) apiKey.trim() else ""
+
     var accelerationMode: AccelerationMode
         get() = AccelerationMode.valueOf(storage.getString(KEY_ACCELERATION_MODE, AccelerationMode.GPU_NPU.name))
         set(value) { storage.putString(KEY_ACCELERATION_MODE, value.name) }
@@ -202,6 +211,7 @@ class AppSettingsRepository(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_API_ENABLED = "api_enabled"
         private const val KEY_API_ALLOW_LAN = "api_allow_lan"
+        private const val KEY_API_KEY = "api_key"
         private const val KEY_API_PORT = "api_port"
         private const val KEY_API_BUSY_POLICY = "api_busy_policy"
         private const val KEY_WEBDAV_ENABLED = "webdav_enabled"

@@ -159,6 +159,7 @@ class VoiceBoxBackendService : Service() {
             queueWhenBusy = {
                 settingsRepository.apiBusyPolicy == AppSettingsRepository.ApiBusyPolicy.QUEUE
             },
+            requiredApiKey = { settingsRepository.effectiveApiKey },
         )
         worker.execute {
             modelRepository.providers.forEach { provider ->

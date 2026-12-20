@@ -21,6 +21,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
@@ -33,6 +35,7 @@ import kotlin.concurrent.thread
 class LocalHttpApiServer(
     private val bridge: Bridge,
     private val queueWhenBusy: () -> Boolean = { false },
+    private val requiredApiKey: () -> String = { "" },
 ) {
     interface Bridge {
         fun currentState(): BackendServiceState
@@ -160,6 +163,10 @@ class LocalHttpApiServer(
                 writeResponse(client, HttpResponse(400, errorJson(error.message ?: "Bad request.")))
                 return
             }
+            if (!isAuthorized(request)) {
+                writeResponse(client, unauthorizedResponse(request.path))
+                return
+            }
             val control = if (request.path in INFERENCE_PATHS) ApiRequestControl() else null
             if (control != null) startClientMonitor(client, control)
             val response = try {
@@ -173,6 +180,32 @@ class LocalHttpApiServer(
                 control?.stop()
             }
             writeResponse(client, response)
+        }
+    }
+
+    private fun isAuthorized(request: ParsedRequest): Boolean {
+        val expected = requiredApiKey().trim()
+        if (expected.isEmpty()) return true
+        val authorization = request.headers["authorization"]?.trim()
+        val bearer = authorization
+            ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }
+            ?.substring(7)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val provided = bearer ?: request.headers["x-api-key"]?.trim().orEmpty()
+        if (provided.isEmpty()) return false
+        return MessageDigest.isEqual(
+            provided.toByteArray(StandardCharsets.UTF_8),
+            expected.toByteArray(StandardCharsets.UTF_8),
+        )
+    }
+
+    private fun unauthorizedResponse(path: String): HttpResponse {
+        val message = "Invalid or missing API key."
+        return if (path == "/v1" || path.startsWith("/v1/") || path == "/audio" || path.startsWith("/audio/")) {
+            openAiError(401, message, "authentication_error", "invalid_api_key")
+        } else {
+            HttpResponse(401, errorJson(message, "UNAUTHORIZED"))
         }
     }
 
@@ -567,6 +600,7 @@ class LocalHttpApiServer(
         val queryParams = parseQueryParams(queryString)
         var contentLength: Int? = null
         var headerBytes = 0
+        val headers = HashMap<String, String>()
         while (true) {
             val line = readAsciiLine(input)
             if (line.isEmpty()) {
@@ -578,7 +612,8 @@ class LocalHttpApiServer(
             require(separator > 0) { "Invalid request header." }
             val name = line.substring(0, separator)
             require(name.none { it.isWhitespace() }) { "Invalid request header name." }
-            when (name.lowercase()) {
+            val normalizedName = name.lowercase(Locale.ROOT)
+            when (normalizedName) {
                 "content-length" -> {
                     require(contentLength == null) { "Duplicate Content-Length." }
                     contentLength = requireNotNull(line.substring(separator + 1).trim().toIntOrNull()) {
@@ -586,6 +621,7 @@ class LocalHttpApiServer(
                     }
                 }
                 "transfer-encoding" -> error("Transfer-Encoding is not supported.")
+                else -> headers.putIfAbsent(normalizedName, line.substring(separator + 1).trim())
             }
         }
         val size = contentLength ?: 0
@@ -596,6 +632,7 @@ class LocalHttpApiServer(
             path = path,
             body = String(bodyBytes, StandardCharsets.UTF_8),
             queryParams = queryParams,
+            headers = headers,
         )
     }
 
@@ -627,6 +664,7 @@ class LocalHttpApiServer(
             val statusText = when (response.statusCode) {
                 200 -> "OK"
                 400 -> "Bad Request"
+                401 -> "Unauthorized"
                 404 -> "Not Found"
                 409 -> "Conflict"
                 500 -> "Internal Server Error"
@@ -677,6 +715,7 @@ class LocalHttpApiServer(
         val path: String,
         val body: String,
         val queryParams: Map<String, String>,
+        val headers: Map<String, String>,
     )
 
     companion object {

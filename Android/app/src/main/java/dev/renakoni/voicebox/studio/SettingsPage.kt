@@ -26,11 +26,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.renakoni.voicebox.AppSettingsRepository.ApiBusyPolicy
 import dev.renakoni.voicebox.AppSettingsRepository.ThemeMode
 import dev.renakoni.voicebox.R
+import dev.renakoni.voicebox.api.localIpv4Address
 import dev.renakoni.voicebox.core.DeviceFacts
 import dev.renakoni.voicebox.core.i18n.UiText
 import kotlinx.coroutines.Dispatchers
@@ -99,8 +101,19 @@ internal fun SettingsPage(vm: StudioViewModel, openAbout: () -> Unit, openProjec
                             Text(error.resolve(resources))
                         }) },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
-                    SettingsSwitch(stringResource(R.string.local_api_allow_lan), vm.apiAllowLan,
-                        vm::changeApiAllowLan, help = stringResource(R.string.local_api_allow_lan_help))
+                    SettingsSwitch(
+                        title = stringResource(R.string.local_api_allow_lan),
+                        checked = vm.apiAllowLan,
+                        onChange = vm::changeApiAllowLan,
+                        helpProvider = {
+                            val ip = localIpv4Address()
+                                ?: resources.getString(R.string.local_api_allow_lan_no_ip)
+                            resources.getString(R.string.local_api_allow_lan_help, ip)
+                        },
+                    )
+                    if (vm.apiAllowLan) {
+                        ApiKeySetting(vm.apiKey, vm::editApiKey)
+                    }
                     ApiBusyPolicySetting(vm.apiBusyPolicy, vm::changeApiBusyPolicy)
                 }
             }
@@ -142,6 +155,27 @@ private val ApiBusyPolicy.detail: Int
         ApiBusyPolicy.QUEUE -> R.string.api_busy_policy_queue_detail
         ApiBusyPolicy.REJECT -> R.string.api_busy_policy_reject_detail
     }
+
+@Composable
+private fun ApiKeySetting(apiKey: String, onEdit: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        SettingTitleWithHelp(
+            title = stringResource(R.string.local_api_key),
+            help = stringResource(R.string.local_api_key_help),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = onEdit,
+            placeholder = { Text(stringResource(R.string.local_api_key_hint)) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+        )
+    }
+}
 
 @Composable
 private fun ApiBusyPolicySetting(policy: ApiBusyPolicy, onSelect: (ApiBusyPolicy) -> Unit) {
@@ -210,22 +244,28 @@ private fun ThemeSetting(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 }
 
 @Composable
-internal fun SettingTitleWithHelp(title: String, help: String?, modifier: Modifier = Modifier) {
-    if (help == null) {
+internal fun SettingTitleWithHelp(title: String, help: String? = null, modifier: Modifier = Modifier,
+    helpProvider: (() -> String)? = null) {
+    if (help == null && helpProvider == null) {
         Text(title, modifier = modifier, style = MaterialTheme.typography.titleMedium)
         return
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
-        SettingHelpButton(help)
+        val provider: () -> String = helpProvider ?: { help.orEmpty() }
+        SettingHelpButton(provider)
     }
 }
 
 @Composable
-private fun SettingHelpButton(help: String) {
+private fun SettingHelpButton(help: () -> String) {
     var expanded by remember { mutableStateOf(false) }
+    var content by remember { mutableStateOf("") }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = {
+            content = help()
+            expanded = true
+        }) {
             Icon(
                 Icons.Default.Info,
                 stringResource(R.string.setting_help),
@@ -239,7 +279,7 @@ private fun SettingHelpButton(help: String) {
             shape = MaterialTheme.shapes.medium,
         ) {
             Text(
-                help,
+                content,
                 modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -250,12 +290,13 @@ private fun SettingHelpButton(help: String) {
 
 @Composable
 internal fun SettingsSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true,
-    detail: String? = null, help: String? = null, horizontalPadding: Dp = 16.dp) {
+    detail: String? = null, help: String? = null, horizontalPadding: Dp = 16.dp,
+    helpProvider: (() -> String)? = null) {
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .heightIn(min = 56.dp).padding(horizontal = horizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SettingTitleWithHelp(title, help)
+            SettingTitleWithHelp(title, help, helpProvider = helpProvider)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
